@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FS preliminary design lab</title>
+<meta name="claude:search" content="A browser workbench for a Formula Student team's preliminary car design: tube-frame chassis stress analysis, double-wishbone suspension loads, component packaging, a material library, a lessons-learned library and a virtual wind tunnel for uploaded STL models and wing designs. It looks like an engineering test bench with 3D views coloured by stress and pressure. Similar to a simplified FEA and CFD pre-design tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical engineering bench, honest about fidelity.
+   IDEA: a team's shared test rig, the car on the stand with every load path coloured.
+   PICTURE: the 3D car (frame, mesh, wings) fills the stage, coloured by stress or pressure.
+   COLOUR and TYPE: white and graphite, racing red accent, blue-to-red stress scale; Barlow Semi Condensed + Barlow.
+   LAYOUT: top bar with tabs, controls column left, big viewport right, results below. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1114);--panel:light-dark(#f3f3f1,#181b20);--line:light-dark(#dcdcd8,#2b3038);--ink:light-dark(#121417,#eceef1);--mute:light-dark(#5b616b,#9aa1ac);--red:#d7261e;--redink:light-dark(#b81d16,#ff6a5f);--stage:light-dark(#e9eaec,#14171b);--ok:light-dark(#0a7d4f,#3ccf8e);--warn:light-dark(#9a6b00,#ffc247);--bad:light-dark(#b81d16,#ff6a5f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,sans-serif;line-height:1.1;margin:0 0 .4em;text-wrap:balance}
+h1{font-size:22px}h2{font-size:32px}h3{font-size:19px}
+a{color:var(--redink)}
+header{position:sticky;top:0;z-index:20;background:#16181c;color:#f2f2f2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:8px max(2vw,12px)}
+header .brand{display:flex;align-items:center;gap:10px;font-family:"Barlow Semi Condensed";font-weight:700;font-size:20px;white-space:nowrap}
+header .brand svg{flex:none}
+nav{display:flex;gap:2px;overflow-x:auto;flex:1 1 auto}
+nav a{color:#c9ccd2;text-decoration:none;padding:10px 12px;border-radius:6px;white-space:nowrap;font-weight:500;min-height:44px;display:flex;align-items:center}
+nav a[aria-current=page]{background:var(--red);color:#fff}
+nav a:hover:not([aria-current]){background:#2a2e35}
+.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;padding:8px 14px;min-height:40px;cursor:pointer}
+.btn.primary{background:var(--red);border-color:var(--red);color:#fff}
+.btn.small{min-height:32px;padding:4px 10px;font-size:14px}
+header .btn{background:#2a2e35;color:#fff;border-color:#3a3f48}
+.btn:focus-visible,input:focus-visible,select:focus-visible,nav a:focus-visible{outline:3px solid #ff8f87;outline-offset:2px}
+.fid{background:light-dark(#fff4e0,#2a2312);border-bottom:1px solid var(--line);padding:8px max(2vw,12px);font-size:14px;color:var(--ink)}
+.fid b{color:var(--warn)}
+main{padding:0 max(2vw,12px) 48px}
+section.view{display:none;padding-top:18px}section.view.on{display:block}
+.lead{color:var(--mute);max-width:80ch;margin:0 0 14px}
+.tool{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}
+.ctrl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:12px}
+.ctrl h3{margin:4px 0 0;font-size:17px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;align-items:center;font-size:14px}
+.row.wide{grid-template-columns:1fr}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:14px;color:var(--mute)}
+input,select{font:inherit;font-size:16px;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:38px}
+input[type=checkbox]{width:20px;min-height:20px}
+input[type=range]{padding:0;accent-color:var(--red)}
+.stage{position:relative;background:var(--stage);border:1px solid var(--line);border-radius:10px;height:min(64vh,620px);min-height:380px;overflow:hidden}
+.stage canvas{display:block;width:100%;height:100%}
+.stage .hud{position:absolute;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.stage .hud>*{pointer-events:auto}
+.stage .legend{position:absolute;right:10px;bottom:10px;background:light-dark(#ffffffe6,#14171be6);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
+.ramp{height:10px;width:180px;border-radius:3px;background:linear-gradient(90deg,rgb(45,90,200),rgb(30,170,110) 35%,rgb(235,200,30) 60%,rgb(240,120,20) 80%,rgb(215,30,30))}
+.chip{display:inline-flex;align-items:center;gap:6px;background:light-dark(#ffffffe6,#1f232ae6);border:1px solid var(--line);border-radius:20px;padding:3px 10px;font-size:13px;white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kpi{border-top:3px solid var(--ink);padding:8px 2px}
+.kpi .v{font-family:"Barlow Semi Condensed";font-size:clamp(24px,3vw,34px);font-weight:700;line-height:1.05;white-space:nowrap}
+.kpi .l{font-size:13px;color:var(--mute)}
+.kpi.bad{border-color:var(--bad)}.kpi.ok{border-color:var(--ok)}.kpi.warn{border-color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap}
+.tag.ok{background:light-dark(#dff5ea,#143326);color:var(--ok)}.tag.bad{background:light-dark(#fde3e1,#3a1714);color:var(--bad)}.tag.warn{background:light-dark(#fff1cf,#33290f);color:var(--warn)}
+.checks{list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:14px}
+.checks li{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:8px}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--bg)}
+.note{font-size:13px;color:var(--mute)}
+.drawer{position:fixed;inset:0 0 0 auto;width:min(420px,100%);background:var(--bg);border-left:1px solid var(--line);z-index:40;padding:18px;overflow:auto;transform:translateX(105%);transition:transform .2s}
+.drawer.on{transform:none}
+.scrim{position:fixed;inset:0;background:#0006;z-index:39;display:none}.scrim.on{display:block}
+.lesson{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.lesson h3{margin-bottom:6px}
+.lesson dl{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;margin:8px 0 0;font-size:15px}
+.lesson dt{color:var(--mute);font-weight:600}
+.lesson dd{margin:0}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;font-size:14px;color:var(--mute)}
+.drop.over{border-color:var(--red)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pack-stage{height:min(46vh,440px);min-height:300px}
+.msg{font-size:14px;padding:8px 10px;border-radius:6px;background:light-dark(#f0f4ff,#18213a)}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+@media(max-width:900px){.tool{grid-template-columns:1fr}.stage{height:56vh}}
+@media(max-width:600px){h2{font-size:26px}table{font-size:13px}.split{grid-template-columns:1fr}.lesson dl{grid-template-columns:1fr}
+.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="30" height="22" viewBox="0 0 30 22" aria-hidden="true"><rect x="0" y="0" width="30" height="22" rx="4" fill="#d7261e"/><path d="M5 16 L12 6 H25 L22 10 H14.5 L13 12 H20 L17.5 16 Z" fill="#fff"/></svg>FS preliminary design lab</div>
+  <nav aria-label="Sections">
+    <a href="#chassis">Chassis</a><a href="#suspension">Suspension</a><a href="#packaging">Packaging</a><a href="#tunnel">Wind tunnel</a><a href="#materials">Materials</a><a href="#lessons">Lessons learned</a><a href="#rules">Rules sheet</a>
+  </nav>
+  <button class="btn small" id="carBtn" type="button">Car setup</button>
+</header>
+<div class="fid"><b>Preliminary design only.</b> Everything here runs in your browser with simplified physics: beam-element FEA for the tube frame, rigid-link statics for suspension, a panel and empirical method plus a vortex-lattice wing solver for aero. Use it to compare ideas and find problem areas fast, then confirm with your SES, full FEA (ANSYS/SolidWorks Simulation) and CFD or testing.</div>
+<main>
+  <section class="view" id="v-chassis"><h2>Chassis stress and lightening</h2>
+    <p class="lead">A parametric tube spaceframe solved as a 3D beam model. Suspension loads from each load case are fed in at the pickup nodes, tubes are coloured by how close they are to yield, and the optimiser suggests lighter tubes where the rules allow it.</p>
+    <div id="chassisApp"></div></section>
+  <section class="view" id="v-suspension"><h2>Suspension loads and geometry</h2>
+    <p class="lead">Double-wishbone pushrod corner solved as six two-force links. Enter hardpoints, pick a load case and see each link's force, stress and buckling margin, plus front-view roll centre and swing-arm length.</p>
+    <div id="suspApp"></div></section>
+  <section class="view" id="v-packaging"><h2>Packaging and fit</h2>
+    <p class="lead">Place the driver, powertrain and electronics inside the frame. Drag parts in the side and top views; clashes, Percy template checks and the resulting centre of gravity update live.</p>
+    <div id="packApp"></div></section>
+  <section class="view" id="v-tunnel"><h2>Virtual wind tunnel</h2>
+    <p class="lead">Upload the car body as STL or OBJ exported from SolidWorks or any CAD tool, and design the wing package. Body drag comes from a surface pressure estimate on your exact geometry; wings are solved with a vortex-lattice method with ground effect.</p>
+    <div id="aeroApp"></div></section>
+  <section class="view" id="v-materials"><h2>Material library</h2>
+    <p class="lead">One list used by the chassis, suspension and aero sections. Add your supplier's numbers as custom materials; they are saved in this browser.</p>
+    <div id="matApp"></div></section>
+  <section class="view" id="v-lessons"><h2>Lessons learned from Formula Student teams</h2>
+    <p class="lead">Problems that keep stopping student cars, why they happen and the fixes teams commonly use. Filter by system or search.</p>
+    <div id="lessonApp"></div></section>
+  <section class="view" id="v-rules"><h2>Rules sheet, FS Rules 2027 v1.0</h2>
+    <p class="lead">The numbers this site checks against, taken from the rules PDF. Always read the full rule text; this is a quick reference.</p>
+    <div id="rulesApp"></div></section>
+</main>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Car setup"></aside>
+
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="js/data.js"></script>
+<script src="js/lessons.js"></script>
+<script src="js/fea.js"></script>
+<script src="js/core.js"></script>
+<script src="js/chassis.js"></script>
+<script src="js/susp.js"></script>
+<script src="js/pack.js"></script>
+<script src="js/aero.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
