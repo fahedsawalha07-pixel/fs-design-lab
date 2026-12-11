@@ -1,8 +1,8 @@
 // Routing, materials, lessons and rules views.
 (function(){
 const inited={};
-const views={chassis:()=>FS.initChassis(),suspension:()=>FS.initSusp(),packaging:()=>FS.initPack(),tunnel:()=>FS.initAero(),materials:matUI,lessons:lessonUI,rules:rulesUI};
-function route(){let h=location.hash.slice(1);if(!views[h])h='chassis';
+const views={demo:demoUI,chassis:()=>FS.initChassis(),suspension:()=>FS.initSusp(),packaging:()=>FS.initPack(),tunnel:()=>FS.initAero(),materials:matUI,lessons:lessonUI,rules:rulesUI};
+function route(){let h=location.hash.slice(1);if(!views[h]){let s=null;try{s=localStorage.getItem('fs.vehicle')}catch(e){}h=s?'chassis':'demo'}
   document.querySelectorAll('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+h));
   document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+h)&&a.setAttribute('aria-current','page'));
   if(!inited[h]){inited[h]=true;try{views[h]()}catch(e){console.error(e);document.getElementById('v-'+h).insertAdjacentHTML('beforeend',`<p class="msg">This section hit an error: ${FS.esc(e.message)}</p>`)}}
@@ -14,6 +14,32 @@ document.getElementById('scrim').onclick=()=>FS.toggleDrawer(false);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')FS.toggleDrawer(false)});
 FS.on('materials',()=>{if(inited.materials)matUI()});
 
+function demoUI(){const v=FS.DEMO_VEHICLE;const p=FS.defaultFrameParams();
+  const spec=[['Powertrain','Combustion, 600 cc class motorcycle engine with integrated gearbox, chain drive to a differential','CV 1'],
+   ['Intake','20 mm restrictor for 98 RON petrol','CV 1.7.2'],
+   ['Wheelbase and track',`${v.wheelbase} mm wheelbase; ${v.trackF} mm front and ${v.trackR} mm rear track (${Math.round(Math.min(v.trackF,v.trackR)/Math.max(v.trackF,v.trackR)*100)} %)`,'T 2.9.1–2.9.2'],
+   ['Mass',`${v.massCar} kg car plus ${v.massDriver} kg driver; CG ${v.cgH} mm high, ${v.frontPct} % on the front axle`,'IN 8'],
+   ['Tyres',`${v.tyreD} mm (18 in) diameter, ${v.tyreW} mm wide on 10 in rims`,'T 2.7'],
+   ['Chassis','Steel tube spaceframe: hoops and shoulder bar 25.4 × 2.41 mm, impact structure and hoop bracing 25.4 × 1.65 mm, supports and the rest 25.4 × 1.25 mm, all rules baseline steel','T 3.2.1'],
+   ['Hoops',`Front hoop at ${p.hoopX} mm, top ${p.hoopTopZ} mm; main hoop at ${p.mainX} mm, top ${p.mainTopZ} mm, braced rearward at about 31°`,'T 3.9–3.11'],
+   ['Driver',`95th percentile template seated 35° reclined, about 920 mm from hip to pedal face (min 915), helmet clear of both hoop lines by 50 mm or more`,'T 4.3'],
+   ['Suspension','Double wishbones front and rear with pushrod-operated dampers; every inboard pickup sits on or near a frame node','T 2.5'],
+   ['Aero','Three-element front wing (1400 mm span, 300 mm nose gap) and three-element rear wing (1100 mm span, top below 1100 mm)','T 8.2'],
+   ['Body','Simple nose, tub, sidepods and engine cover with the helmet and four wheels, for the wind tunnel','T 2.3']];
+  document.getElementById('demoApp').innerHTML=`<div class="cols"><div class="card"><h3>Specification</h3><div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>Demo car</th><th>Rule</th></tr></thead><tbody>${spec.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td style="white-space:nowrap">${r[2]}</td></tr>`).join('')}</tbody></table></div></div>
+   <div class="card"><h3>Try it</h3><p><button class="btn primary" id="demoLoad" type="button">Load the demo car into every section</button></p>
+   <p class="note">This replaces the settings saved in this browser for the car setup, chassis, suspension, packaging and wind tunnel. Your custom materials stay.</p>
+   <p><a href="demo-car.stl" download>Download the demo body as STL</a> (${'72 KB'}), then drop it into the wind tunnel to practise the upload. It is in millimetres with the front pointing to −X and up +Z, like a typical SolidWorks export. If the link does not download here, open the team website.</p>
+   <ol style="padding-left:20px;display:grid;gap:6px">
+    <li><a href="#chassis">Chassis</a>: everything passes with a safety factor of about 2. Press <i>Apply suggestions</i> to see roughly 5 kg come out of the frame, then try moving a rear pushrod pickup in Suspension and watch a tube turn red.</li>
+    <li><a href="#suspension">Suspension</a>: compare front and rear link loads in braking; the LCA legs carry most of it.</li>
+    <li><a href="#packaging">Packaging</a>: drag the engine forward into the main hoop and see the clash and CG warnings appear.</li>
+    <li><a href="#tunnel">Wind tunnel</a>: the balance is front-heavy on purpose. Add rear wing angle or a flap until it matches the 43 % weight on the front.</li>
+    <li><a href="#materials">Materials</a>: swap the rear frame to aluminium 6061-T6 in Chassis and see the welded-strength penalty.</li></ol>
+   <p class="note">"Passes" means it passes the checks this site makes. A real car still needs the full SES, ESF and scrutineering checklist.</p></div></div>`;
+  document.getElementById('demoLoad').onclick=()=>{try{localStorage.setItem('fs.vehicle',JSON.stringify(FS.DEMO_VEHICLE));for(const k of ['fs.chassis','fs.susp','fs.pack','fs.aero'])localStorage.removeItem(k)}catch(e){}
+    Object.assign(FS.vehicle,FS.DEMO_VEHICLE);location.hash='#chassis';location.reload()};
+}
 function matUI(){const h=document.getElementById('matApp');const all=FS.allMaterials();
   const maxS=Math.max(...all.map(m=>m.E/m.rho)),maxT=Math.max(...all.map(m=>m.Sy/m.rho));
   h.innerHTML=`<div class="cols"><div class="card"><h3>Stiffness and strength per kilogram</h3><p class="note">What matters for light structures. Longer bar is better.</p>
