@@ -57,8 +57,6 @@ try{FS.customMaterials = JSON.parse(localStorage.getItem('fs.customMaterials')||
 FS.saveCustomMaterials = ()=>{try{localStorage.setItem('fs.customMaterials',JSON.stringify(FS.customMaterials))}catch(e){}};
 
 // Shared vehicle parameters (mm, kg, g)
-FS.DEMO_VEHICLE = {type:'CV', massCar:210, massDriver:75, wheelbase:1550, trackF:1240, trackR:1210, cgH:330, frontPct:43,
-  tyreD:457, tyreW:205, mu:1.5, rollFront:50};
 FS.vehicle = {type:'CV', massCar:210, massDriver:75, wheelbase:1550, trackF:1240, trackR:1210, cgH:330, frontPct:43,
   tyreD:457, tyreW:205, mu:1.5, rollFront:50};
 try{Object.assign(FS.vehicle, JSON.parse(localStorage.getItem('fs.vehicle')||'{}'))}catch(e){}

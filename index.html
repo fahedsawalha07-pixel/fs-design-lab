@@ -97,15 +97,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <header>
   <div class="brand"><svg width="30" height="22" viewBox="0 0 30 22" aria-hidden="true"><rect x="0" y="0" width="30" height="22" rx="4" fill="#d7261e"/><path d="M5 16 L12 6 H25 L22 10 H14.5 L13 12 H20 L17.5 16 Z" fill="#fff"/></svg>FS preliminary design lab</div>
   <nav aria-label="Sections">
-    <a href="#demo">Demo car</a><a href="#chassis">Chassis</a><a href="#suspension">Suspension</a><a href="#packaging">Packaging</a><a href="#tunnel">Wind tunnel</a><a href="#materials">Materials</a><a href="#lessons">Lessons learned</a><a href="#rules">Rules sheet</a>
+    <a href="#chassis">Chassis</a><a href="#suspension">Suspension</a><a href="#packaging">Packaging</a><a href="#tunnel">Wind tunnel</a><a href="#materials">Materials</a><a href="#lessons">Lessons learned</a><a href="#rules">Rules sheet</a>
   </nav>
   <button class="btn small" id="carBtn" type="button">Car setup</button>
 </header>
 <div class="fid"><b>Preliminary design only.</b> Everything here runs in your browser with simplified physics: beam-element FEA for the tube frame, rigid-link statics for suspension, a panel and empirical method plus a vortex-lattice wing solver for aero. Use it to compare ideas and find problem areas fast, then confirm with your SES, full FEA (ANSYS/SolidWorks Simulation) and CFD or testing.</div>
 <main>
-  <section class="view" id="v-demo"><h2>Demo car: GJU-27 concept</h2>
-    <p class="lead">A complete combustion car laid out to the FS Rules 2027 so you can try every section with sensible numbers. Load it, then change one thing at a time and watch what the checks and results do.</p>
-    <div id="demoApp"></div></section>
   <section class="view" id="v-chassis"><h2>Chassis stress and lightening</h2>
     <p class="lead">A parametric tube spaceframe solved as a 3D beam model. Suspension loads from each load case are fed in at the pickup nodes, tubes are coloured by how close they are to yield, and the optimiser suggests lighter tubes where the rules allow it.</p>
     <div id="chassisApp"></div></section>
