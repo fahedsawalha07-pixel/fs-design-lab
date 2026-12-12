@@ -2,7 +2,7 @@
 // Heavy working folders live in the app's cache (runs/<id>); small results are copied into the project's results/<id>/.
 const fs=require('fs'),path=require('path'),os=require('os');
 const {run}=require('./proc');const C=require('./calculix');const G=require('./gmsh');const STL=require('./stl');const OF=require('./openfoam');
-const {OPENFOAM_IMAGE}=require('./tools');
+const {OPENFOAM_IMAGE}=require('./tools');const F=require('./frame');
 const WIN=process.platform==='win32';
 const isCad=f=>/\.(step|stp|iges|igs|brep)$/i.test(f);
 const newId=kind=>new Date().toISOString().replace(/[-:T]/g,'').slice(0,14)+'-'+kind+'-'+Math.random().toString(36).slice(2,6);
@@ -13,10 +13,10 @@ class Runs{
     const id=newId(kind);const ac=new AbortController();const dir=path.join(this.cache,id);fs.mkdirSync(dir,{recursive:true});
     const job={id,kind,dir,ac,started:new Date().toISOString()};this.jobs.set(id,job);
     const log=(text)=>this.emit({id,type:'log',text});const progress=(p,label,extra)=>this.emit({id,type:'progress',p,label,...(extra||{})});
-    const fn={faces:()=>this.faces(job,params,log),part:()=>this.part(job,params,log,progress),chassis:()=>this.chassis(job,params,log,progress),aero:()=>this.aero(job,params,log,progress)}[kind];
+    const fn={faces:()=>this.faces(job,params,log),frame:()=>this.frame(job,params,log),part:()=>this.part(job,params,log,progress),chassis:()=>this.chassis(job,params,log,progress),aero:()=>this.aero(job,params,log,progress)}[kind];
     if(!fn)throw new Error('Unknown job '+kind);
     Promise.resolve().then(fn).then(result=>{
-      if(ctx.projectDir&&result&&kind!=='faces')this.saveToProject(ctx.projectDir,job,params,result);
+      if(ctx.projectDir&&result&&kind!=='faces'&&kind!=='frame')this.saveToProject(ctx.projectDir,job,params,result);
       this.emit({id,type:'done',result})}).catch(e=>{this.emit({id,type:'error',cancelled:!!e.cancelled,message:e.message||String(e)})}).finally(()=>this.jobs.delete(id));
     return id}
   cancel(id){const j=this.jobs.get(id);if(j)j.ac.abort()}
@@ -29,9 +29,26 @@ class Runs{
   // CAD faces for picking supports/loads (STEP/IGES) -> [{id,tris}] in mm
   async faces(job,{model,size},log){
     if(!isCad(model))throw new Error('Part FEA needs a STEP or IGES file so faces can be picked.');
+    const mb=fs.statSync(model).size/1e6;
+    if(mb>8)throw new Error(`This file is ${mb.toFixed(0)} MB, which looks like a whole car or assembly. Part FEA checks one part, for example fs-test-car/fea_parts/front_upright.step. Export just the part you want to check. For the tube frame, use Chassis FEA.`);
     const m=this.copyIn(job,model);await this.gmsh(job,G.facesScript({step:m,size:size||4,out:'faces.stl'}),'faces.geo',log);
     const faces=G.parseFaceStl(fs.readFileSync(path.join(job.dir,'faces.stl'),'utf8'));if(!faces.length)throw new Error('No faces found. Is it a solid?');
-    return {faces}}
+    // overall size -> a mesh size that gives a few tens of thousands of elements, and a warning for assemblies
+    let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const f of faces)for(let i=0;i<f.tris.length;i+=3)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],f.tris[i+k]);hi[k]=Math.max(hi[k],f.tris[i+k])}
+    const diag=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);const suggest=Math.max(1,Math.min(20,Math.round(diag/45)));
+    const warning=faces.length>250||diag>1200?`This has ${faces.length} faces and is ${Math.round(diag)} mm across, which looks like an assembly. Part FEA is for one part; meshing all of this may take very long or run out of memory.`:'';
+    return {faces,diag,suggest,warning}}
+
+  // CAD frame -> beam model for the Chassis tab. params: {model, fwd, up, frontAxle, ground, vols?}. Samples are cached per file.
+  async frame(job,p,log){
+    if(!isCad(p.model))throw new Error('Frame import needs a STEP or IGES file.');
+    const g=this.need('gmsh');this.tools.refreshLauncher();const st=fs.statSync(p.model);const key=p.model+'|'+st.size+'|'+st.mtimeMs;
+    this.frameCache=this.frameCache||new Map();let text=this.frameCache.get(key);
+    if(!text){log('Reading the CAD file with gmsh…');const m=this.copyIn(job,p.model);const out=[];const r=await run(this.tools.find('gmsh'),['--frame-samples',m],{cwd:job.dir,signal:job.ac.signal,onLine:(l,k)=>{if(k==='out')out.push(l)}});
+      r.out=out.join('\n');if(r.code!==0||!/^VERSION 1/m.test(r.out))throw new Error('gmsh could not read the frame:\n'+(r.tail||'').split('\n').slice(-6).join('\n'));
+      text=r.out;this.frameCache.clear();this.frameCache.set(key,text)}
+    const res=F.importFrame(text,{fwd:p.fwd,up:p.up,frontAxle:+p.frontAxle||0,ground:+p.ground||0,vols:p.vols||undefined});
+    log(`Found ${res.nodes.length} nodes and ${res.members.length} tubes`);return res}
 
   // params: {model, size, groups:{FIX1:[ids],LOAD1:[ids]}, fixed:['FIX1'], loads:[{group:'LOAD1',F:[fx,fy,fz]}], material:{name,E,nu,rho,Sy}, modes}
   async part(job,p,log,progress){
