@@ -1,0 +1,46 @@
+FS Design Lab
+Copyright (c) 2026 Fahed Sawalha. All rights reserved.
+
+This repository is public so that the website and the desktop app's downloads
+and updates can be served from it. Being able to see the code does not give you
+any right to use it.
+
+You MAY:
+  - use the website at https://fahedsawalha07-pixel.github.io/fs-design-lab/
+  - download, install and use the official FS Design Lab desktop app from this
+    repository's Releases page, for your own design work
+  - view the source code on GitHub, and fork it on GitHub only as far as the
+    GitHub Terms of Service require
+
+You MAY NOT, without written permission from the copyright holder:
+  - copy, modify, merge, publish, redistribute, sublicense or sell this code,
+    the website, the desktop app, or any part of them
+  - host, mirror or re-publish the website or the app, under this name or any
+    other
+  - use this code, or work derived from it, in another product or service
+
+Third-party parts keep their own licences. This notice does not apply to them:
+  - vendor/                         three.js and OrbitControls, MIT licence
+                                    (vendor/LICENSE-three.txt)
+  - fonts/                          Barlow fonts, SIL Open Font License 1.1
+                                    (fonts/OFL.txt)
+  - desktop/solvers/fluidx3d/       changes to FluidX3D by Moritz Lehmann, under
+                                    the FluidX3D licence, which allows
+                                    non-commercial use only
+                                    (desktop/solvers/fluidx3d/LICENSE-FluidX3D.md)
+  - desktop/solvers/gmsh/gmsh-run.c launcher for gmsh, GNU GPL version 2 or later
+                                    (desktop/solvers/gmsh/LICENSE-gmsh.md)
+  - The desktop installer also includes Electron and npm packages under their
+    own licences, plus gmsh (GPL). It runs CalculiX (GPL) and OpenFOAM (GPL)
+    as separate programs that you install yourself.
+
+Projects, models and results that you create with FS Design Lab belong to you.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. RESULTS ARE ESTIMATES FOR
+PRELIMINARY DESIGN ONLY. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+For permission requests, open an issue at
+https://github.com/fahedsawalha07-pixel/fs-design-lab/issues

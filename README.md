@@ -15,4 +15,7 @@ Any static file server, for example `npx http-server .` and open http://localhos
 ## Hosting
 Served as-is by GitHub Pages (Settings › Pages › Deploy from branch `main`, folder `/`).
 
-three.js r128 (MIT licence) is bundled in `vendor/`.
+## Licence
+Copyright (c) 2026 Fahed Sawalha. All rights reserved. You may use the website and the official desktop app, but you may not copy, modify, re-host or redistribute the code. See [LICENSE](LICENSE).
+
+Third-party parts keep their own licences: three.js r128 in `vendor/` (MIT), Barlow fonts in `fonts/` (OFL), the FluidX3D setup in `desktop/solvers/fluidx3d/` (FluidX3D licence, non-commercial) and the gmsh launcher (GPL).

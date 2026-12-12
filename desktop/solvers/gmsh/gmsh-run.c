@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later. Launcher for gmsh (GPL); not covered by the repository LICENSE. */
 /* Tiny command-line front end for the gmsh shared library (gmsh-4.x.dll from the official gmsh wheel).
    gmshInitialize with run=1 behaves like the gmsh executable, e.g. gmsh-run script.geo -parse_and_exit */
 #include <stdio.h>
