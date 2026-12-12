@@ -32,6 +32,7 @@
       {"from": "build/resources/fluidx3d", "to": "fluidx3d", "filter": ["**/*"]},
       {"from": "build/resources/gmsh", "to": "gmsh", "filter": ["**/*"]},
       {"from": "solvers/fluidx3d/LICENSE-FluidX3D.md", "to": "fluidx3d/LICENSE-FluidX3D.md"},
+      {"from": "solvers/fluidx3d/SOURCE.md", "to": "fluidx3d/SOURCE.md"},
       {"from": "../LICENSE", "to": "LICENSE.txt"}
     ],
     "win": {"target": [{"target": "nsis", "arch": ["x64"]}], "icon": "build/icon.png"},

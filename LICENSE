@@ -24,15 +24,20 @@ Third-party parts keep their own licences. This notice does not apply to them:
                                     (vendor/LICENSE-three.txt)
   - fonts/                          Barlow fonts, SIL Open Font License 1.1
                                     (fonts/OFL.txt)
-  - desktop/solvers/fluidx3d/       changes to FluidX3D by Moritz Lehmann, under
-                                    the FluidX3D licence, which allows
-                                    non-commercial use only
-                                    (desktop/solvers/fluidx3d/LICENSE-FluidX3D.md)
+  - desktop/solvers/fluidx3d/       changes to FluidX3D by Dr. Moritz Lehmann, under
+                                    the FluidX3D licence: no commercial use, no
+                                    military use, no AI training on its source
+                                    (desktop/solvers/fluidx3d/LICENSE-FluidX3D.md
+                                    and SOURCE.md). Because the app includes
+                                    FluidX3D, the app is given away free and is
+                                    never sold or offered as a paid service.
   - desktop/solvers/gmsh/gmsh-run.c launcher for gmsh, GNU GPL version 2 or later
                                     (desktop/solvers/gmsh/LICENSE-gmsh.md)
   - The desktop installer also includes Electron and npm packages under their
-    own licences, plus gmsh (GPL). It runs CalculiX (GPL) and OpenFOAM (GPL)
-    as separate programs that you install yourself.
+    own licences, an altered FluidX3D build, and gmsh (GPL), which the app only
+    runs as a separate program; their licence files ship next to them. It
+    also runs CalculiX (GPL) and OpenFOAM (GPL) as separate programs that you
+    install yourself.
 
 Projects, models and results that you create with FS Design Lab belong to you.
 
