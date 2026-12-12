@@ -47,7 +47,27 @@ void main_setup() { // FS Design Lab car run; required extensions in defines.hpp
 	const float car_xmin = fs_f(kv, "car_xmin", 0.0f), car_xmax = fs_f(kv, "car_xmax", 3.0f); // m, from the STL bounds
 	const float car_wid = fs_f(kv, "car_width", 1.45f), car_hgt = fs_f(kv, "car_height", 1.2f);
 	const float up = fs_f(kv, "upstream", 1.0f), down = fs_f(kv, "downstream", 2.5f), side = fs_f(kv, "side", 1.0f), top = fs_f(kv, "top", 1.5f); // in car lengths
-	const uint memory = (uint)fs_f(kv, "vram_mb", 3000.0f);
+	uint memory = (uint)fs_f(kv, "vram_mb", 3000.0f);
+	{ // Fit the grid to the GPU: the DDF buffer fi is the largest single allocation, and OpenCL caps one allocation at
+	  // CL_DEVICE_MAX_MEM_ALLOC_SIZE (often 1/4 of VRAM on Nvidia). FluidX3D's auto-selection picks the fastest device.
+#if defined(D2Q9)
+		const double fi_bytes_per_cell = 9.0*(double)sizeof(fpxx);
+#elif defined(D3Q15)
+		const double fi_bytes_per_cell = 15.0*(double)sizeof(fpxx);
+#elif defined(D3Q27)
+		const double fi_bytes_per_cell = 27.0*(double)sizeof(fpxx);
+#else
+		const double fi_bytes_per_cell = 19.0*(double)sizeof(fpxx);
+#endif
+		const Device_Info d = select_device_with_most_flops(get_devices(false));
+		const uint cap_buffer = (uint)(0.95*(double)d.max_global_buffer*(double)bytes_per_cell_device()/fi_bytes_per_cell); // MB
+		const uint cap_total = (uint)(0.85*(double)d.memory); // MB, leave room for graphics and the driver
+		const uint cap = min(cap_buffer, cap_total);
+		if(cap>0u && memory>cap) {
+			print_info("FSLAB memory lowered from "+to_string(memory)+" to "+to_string(cap)+" MB to fit the GPU");
+			memory = cap;
+		}
+	}
 	const float flowthroughs = fs_f(kv, "flowthroughs", 4.0f); // simulated time in car lengths travelled
 	const uint frames = (uint)fs_f(kv, "frames", 6.0f);
 	const float ref_x = fs_f(kv, "front_axle_x", car_xmin+0.6f), wheelbase = fs_f(kv, "wheelbase", 1.55f);
