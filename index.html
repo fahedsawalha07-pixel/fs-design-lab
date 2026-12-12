@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FS preliminary design lab</title>
 <meta name="claude:search" content="A browser workbench for a Formula Student team's preliminary car design: tube-frame chassis stress analysis, double-wishbone suspension loads, component packaging, a material library, a lessons-learned library and a virtual wind tunnel for uploaded STL models and wing designs. It looks like an engineering test bench with 3D views coloured by stress and pressure. Similar to a simplified FEA and CFD pre-design tool.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="fonts/fonts.css">
 <style>
 /* VOICE: clinical engineering bench, honest about fidelity.
    IDEA: a team's shared test rig, the car on the stand with every load path coloured.
@@ -101,7 +100,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </nav>
   <button class="btn small" id="carBtn" type="button">Car setup</button>
 </header>
-<div class="fid"><b>Preliminary design only.</b> Everything here runs in your browser with simplified physics: beam-element FEA for the tube frame, rigid-link statics for suspension, a panel and empirical method plus a vortex-lattice wing solver for aero. Use it to compare ideas and find problem areas fast, then confirm with your SES, full FEA (ANSYS/SolidWorks Simulation) and CFD or testing.</div>
+<div class="fid"><b>Preliminary design only.</b> <a href="#terms">Terms and disclaimer</a>. Everything here runs in your browser with simplified physics: beam-element FEA for the tube frame, rigid-link statics for suspension, a panel and empirical method plus a vortex-lattice wing solver for aero. Use it to compare ideas and find problem areas fast, then confirm with your SES, full FEA (ANSYS/SolidWorks Simulation) and CFD or testing.</div>
 <main>
   <section class="view" id="v-chassis"><h2>Chassis stress and lightening</h2>
     <p class="lead">A parametric tube spaceframe solved as a 3D beam model. Suspension loads from each load case are fed in at the pickup nodes, tubes are coloured by how close they are to yield, and the optimiser suggests lighter tubes where the rules allow it.</p>
@@ -124,7 +123,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <section class="view" id="v-rules"><h2>Rules sheet, FS Rules 2027 v1.0</h2>
     <p class="lead">The numbers this site checks against, taken from the rules PDF. Always read the full rule text; this is a quick reference.</p>
     <div id="rulesApp"></div></section>
+  <section class="view" id="v-terms"><h2>Terms and disclaimer</h2><div id="termsApp"></div></section>
+  <section class="view" id="v-privacy"><h2>Privacy and your data</h2><div id="privacyApp"></div></section>
+  <section class="view" id="v-licences"><h2>Licences and credits</h2><div id="licencesApp"></div></section>
 </main>
+<footer style="border-top:1px solid var(--line);padding:16px max(2vw,12px) 28px;font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:8px 18px">
+  <span>FS preliminary design lab. Preliminary estimates only. Not affiliated with any Formula Student competition.</span>
+  <a href="#terms">Terms and disclaimer</a><a href="#privacy">Privacy and your data</a><a href="#licences">Licences and credits</a>
+</footer>
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Car setup"></aside>
 
@@ -138,6 +144,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <script src="js/susp.js"></script>
 <script src="js/pack.js"></script>
 <script src="js/aero.js"></script>
+<script src="js/legal.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
