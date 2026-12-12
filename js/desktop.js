@@ -32,9 +32,13 @@ function captureState(){const s={};for(let i=0;i<localStorage.length;i++){const 
 function applyState(state){const rm=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(STATE_KEYS(k))rm.push(k)}rm.forEach(k=>localStorage.removeItem(k));
   for(const [k,v] of Object.entries(state||{}))localStorage.setItem(k,typeof v==='string'?v:JSON.stringify(v))}
 const jobs=new Map(); // id -> {onLog,onProgress,resolve,reject}
-D.on.job(e=>{const j=jobs.get(e.id);if(!j)return;if(e.type==='log')j.onLog&&j.onLog(e.text);else if(e.type==='progress')j.onProgress&&j.onProgress(e);
-  else if(e.type==='done'){jobs.delete(e.id);j.resolve(e.result)}else if(e.type==='error'){jobs.delete(e.id);j.reject(Object.assign(new Error(e.message),{cancelled:e.cancelled}))}});
-function startJob(kind,params,{onLog,onProgress}={}){return call(D.run.start(kind,params)).then(id=>new Promise((resolve,reject)=>{jobs.set(id,{onLog,onProgress,resolve,reject});cur.job=id}))}
+// a job's first events can arrive before run.start has returned its id: keep them and replay them when the job is registered
+const early=new Map();
+D.on.job(e=>{const j=jobs.get(e.id);if(!j){if(!/^install-/.test(e.id)){const l=early.get(e.id)||[];l.push(e);if(l.length>200)l.shift();early.set(e.id,l);if(early.size>20)early.delete(early.keys().next().value)}return}handleJob(j,e)});
+function handleJob(j,e){if(e.type==='log')j.onLog&&j.onLog(e.text);else if(e.type==='progress')j.onProgress&&j.onProgress(e);
+  else if(e.type==='done'){jobs.delete(e.id);j.resolve(e.result)}else if(e.type==='error'){jobs.delete(e.id);j.reject(Object.assign(new Error(e.message),{cancelled:e.cancelled}))}}
+function startJob(kind,params,{onLog,onProgress}={}){return call(D.run.start(kind,params)).then(id=>new Promise((resolve,reject)=>{const j={onLog,onProgress,resolve,reject};jobs.set(id,j);cur.job=id;
+  const l=early.get(id);if(l){early.delete(id);for(const e of l)if(jobs.get(id))handleJob(j,e)}}))}
 const cur={job:null};
 
 // ---------------------------------------------------------------- styles ----------------------------------------------------------------

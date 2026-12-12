@@ -91,21 +91,13 @@ class Runs{
   async aero(job,p,log,progress){
     progress(0.02,'Preparing geometry');
     const load=async(file,tag)=>{if(!file)return null;if(isCad(file)){const m=path.basename(this.copyIn(job,file));const out=tag+'.stl';
-        fs.renameSync(path.join(job.dir,m),path.join(job.dir,tag+path.extname(m)));await this.gmsh(job,G.aeroSurfaceScript({step:tag+path.extname(m),size:8,out}),tag+'.geo',log);
-        return {tris:STL.parse(fs.readFileSync(path.join(job.dir,out))),units:'mm'}}
-      return {tris:STL.parse(fs.readFileSync(file)),units:p.units||'mm'}};
-    const raw={body:await load(p.body,'body_src'),front:await load(p.frontWheels,'fw_src'),rear:await load(p.rearWheels,'rw_src')};
-    if(!raw.body)throw new Error('Pick the car body model first.');
-    // rotate and scale every part the same way, then put the lowest point on the ground and centre the car
-    const R=STL.frameMatrix(p.fwd||'-x',p.up||'+z');const xf=(t,u)=>{const s=STL.UNIT[u]||1;const o=new Float32Array(t.length);for(let i=0;i<t.length;i+=3){const x=t[i]*s,y=t[i+1]*s,z=t[i+2]*s;o[i]=R[0][0]*x+R[0][1]*y+R[0][2]*z;o[i+1]=R[1][0]*x+R[1][1]*y+R[1][2]*z;o[i+2]=R[2][0]*x+R[2][1]*y+R[2][2]*z}return o};
-    const parts={};for(const k of Object.keys(raw))if(raw[k])parts[k]=xf(raw[k].tris,raw[k].units);
-    let all=Object.values(parts);const bb=STL.bounds(Float32Array.from(all.flatMap(a=>Array.from(a))));
-    let dy=-(bb.min[1]+bb.max[1])/2;
-    if(p.halfModel){dy=0;if(bb.max[1]<=1e-3&&bb.min[1]<0){for(const k in parts)parts[k]=parts[k].map((v,i)=>i%3===1?-v:v)}} // half model on y<0 side -> flip to y>0
-    const dz=-bb.min[2],dx=-bb.min[0];for(const k in parts){const a=parts[k];for(let i=0;i<a.length;i+=3){a[i]+=dx;a[i+1]+=dy;a[i+2]+=dz}}
-    const full={};for(const k in parts)full[k]=p.halfModel?STL.mirrorY(parts[k]):parts[k];
-    const fb=STL.bounds(full.body.length?Float32Array.from([...full.body,...(full.front||[]),...(full.rear||[])]):full.body);
-    const area=STL.frontalArea(Float32Array.from([...full.body,...(full.front||[]),...(full.rear||[])]));
+        fs.renameSync(path.join(job.dir,m),path.join(job.dir,tag+path.extname(m)));await this.gmsh(job,G.aeroSurfaceScript({step:tag+path.extname(m),size:10,out}),tag+'.geo',log);
+        return {file:path.join(job.dir,out),units:'mm'}}
+      return {file,units:p.units||'mm'}};
+    const srcs={body:await load(p.body,'body_src'),front:await load(p.frontWheels,'fw_src'),rear:await load(p.rearWheels,'rw_src')};
+    if(!srcs.body)throw new Error('Pick the car body model first.');
+    // reading, rotating and measuring big STLs (the test car body is 87 MB) happens in a worker so the window never locks
+    const {full,fb,area}=await this.worker(job,'aero',{srcs,units:p.units||'mm',fwd:p.fwd||'-x',up:p.up||'+z',halfModel:!!p.halfModel});
     log(`Car: length ${(fb.max[0]-fb.min[0]).toFixed(3)} m, width ${(fb.max[1]-fb.min[1]).toFixed(3)} m, height ${(fb.max[2]).toFixed(3)} m, frontal area ${area?area.toFixed(3)+' m²':'n/a'}`);
     if(fb.max[0]-fb.min[0]>8||fb.max[0]-fb.min[0]<0.5)log('Warning: the car length looks wrong. Check the units setting.');
     const job0={speed:+p.speed||16.7,rho:+p.rho||1.15,nu:+p.nu||1.6e-5,wheelbase:+p.wheelbase||1.55,refArea:area,frontAxleX:fb.min[0]+(+p.noseToFrontAxle||0.6)};
