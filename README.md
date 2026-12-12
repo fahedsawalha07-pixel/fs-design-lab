@@ -6,6 +6,9 @@ Sections: chassis beam-element FEA with lightening suggestions, double-wishbone 
 
 **Preliminary only.** Everything runs client-side with simplified physics. Confirm designs with the SES, full FEA and CFD or testing.
 
+## Desktop app
+A Windows app in [`desktop/`](desktop/README.md) wraps this site and adds CalculiX, gmsh, FluidX3D and OpenFOAM solvers, project files, shared team projects on private GitHub repos and auto-update. Download it from the [latest release](https://github.com/fahedsawalha07-pixel/fs-design-lab/releases/latest). The site loads `js/desktop.js`, which only adds a download link when it runs in a browser.
+
 ## Run locally
 Any static file server, for example `npx http-server .` and open http://localhost:8080. No build step.
 

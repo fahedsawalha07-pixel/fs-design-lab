@@ -1,0 +1,82 @@
+# Builds the Windows desktop app. Every push to main that touches the site or the app publishes a GitHub Release,
+# and installed apps update themselves from it on their next launch. Pull requests only build and upload the installer.
+name: Desktop app
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'js/**', 'vendor/**', 'desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['index.html', 'js/**', 'vendor/**', 'desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUIDX3D_COMMIT: abdc306b573c0869f638def4075667cec3826bd5
+  GMSH_WHEEL: https://files.pythonhosted.org/packages/78/e9/63c763c0d75544680800651d5ea8c7c3203ae4b5e054706f19a54021a7fb/gmsh-4.15.2-py2.py3-none-win_amd64.whl
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    concurrency: desktop-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Set version (major.minor from package.json, patch = run number)
+        shell: bash
+        run: |
+          node -e "const f='desktop/package.json',p=require('./'+f);const [a,b]=p.version.split('.');p.version=a+'.'+b+'.'+process.env.GITHUB_RUN_NUMBER;require('fs').writeFileSync(f,JSON.stringify(p,null,2));console.log('version',p.version)"
+
+      - uses: microsoft/setup-msbuild@v2
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build FluidX3D with the FS Design Lab setup
+        shell: bash
+        run: |
+          git clone https://github.com/ProjectPhysX/FluidX3D fx
+          git -C fx checkout "$FLUIDX3D_COMMIT"
+          node desktop/solvers/fluidx3d/configure.js fx
+          msbuild fx/FluidX3D.sln -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
+          mkdir -p desktop/build/resources/fluidx3d
+          cp fx/bin/FluidX3D.exe desktop/build/resources/fluidx3d/
+
+      - name: Build the gmsh launcher
+        shell: bash
+        run: |
+          curl -sSL -o gmsh.whl "$GMSH_WHEEL"
+          mkdir gmshx && tar -xf gmsh.whl -C gmshx
+          D=$(ls -d gmshx/gmsh-*.data/data)
+          mkdir -p desktop/build/resources/gmsh
+          cl -nologo -O2 desktop/solvers/gmsh/gmsh-run.c -I"$D/include" "$D/lib/gmsh.dll.lib" -Fe:desktop/build/resources/gmsh/gmsh-run.exe
+
+      - name: Install and test
+        working-directory: desktop
+        run: |
+          npm ci
+          npm test
+
+      - name: Build installer
+        if: github.event_name == 'pull_request'
+        working-directory: desktop
+        run: npm run dist
+
+      - name: Build and publish release
+        if: github.event_name != 'pull_request'
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FS-Design-Lab-Setup
+          path: desktop/dist/*.exe
+          retention-days: 14

@@ -1,0 +1,40 @@
+{
+  "name": "fs-design-lab",
+  "productName": "FS Design Lab",
+  "version": "0.1.0",
+  "description": "GJU Formula Student design lab: the website plus CalculiX, gmsh, FluidX3D and OpenFOAM solvers and shared team projects.",
+  "main": "main.js",
+  "author": "GJU Formula Student",
+  "license": "MIT",
+  "private": true,
+  "repository": {"type": "git", "url": "https://github.com/fahedsawalha07-pixel/fs-design-lab.git"},
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "copy-site": "node scripts/copy-site.js",
+    "dist": "node scripts/copy-site.js && electron-builder --win --publish never",
+    "release": "node scripts/copy-site.js && electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "edu.gju.fs.designlab",
+    "productName": "FS Design Lab",
+    "artifactName": "FS-Design-Lab-Setup-${version}.${ext}",
+    "directories": {"output": "dist", "buildResources": "build"},
+    "files": ["main.js", "preload.js", "config.json", "lib/**", "site/**", "package.json", "!**/*.map"],
+    "extraResources": [
+      {"from": "build/resources/fluidx3d", "to": "fluidx3d", "filter": ["**/*"]},
+      {"from": "build/resources/gmsh", "to": "gmsh", "filter": ["**/*"]},
+      {"from": "solvers/fluidx3d/LICENSE-FluidX3D.md", "to": "fluidx3d/LICENSE-FluidX3D.md"}
+    ],
+    "win": {"target": [{"target": "nsis", "arch": ["x64"]}], "icon": "build/icon.png"},
+    "nsis": {"oneClick": true, "perMachine": false, "allowElevation": false, "deleteAppDataOnUninstall": false, "shortcutName": "FS Design Lab"},
+    "publish": [{"provider": "github", "owner": "fahedsawalha07-pixel", "repo": "fs-design-lab", "releaseType": "release"}]
+  }
+}
