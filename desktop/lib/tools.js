@@ -64,7 +64,7 @@ class Tools{
   openWslInstaller(){if(!WIN)throw new Error('WSL is Windows only');
     const script=['#!/bin/bash','set -e',"trap 'echo; echo \"Something went wrong above. Copy the text and send it to the FS Design Lab team.\"; read -p \"Press Enter to close\"' ERR",
       'echo "Installing OpenFOAM v2412 from dl.openfoam.com. Type your Linux password when asked."','curl -s https://dl.openfoam.com/add-debian-repo.sh | sudo bash',
-      'sudo apt-get update','sudo apt-get install -y openfoam2412-default','echo','echo "Done. Close this window and press Check again in FS Design Lab."','read -p "Press Enter to close"'].join('\n')+'\n';
+      'sudo apt-get update','sudo apt-get install -y openfoam2412-default','echo','echo "Done. Close this window, then open Solvers, Solver setup again in FS Design Lab."','read -p "Press Enter to close"'].join('\n')+'\n';
     // Hand-built command line: Node's own quoting turns the start title into \"...\" and Windows then looks for a program called setup\.
     // The script travels as base64 (only A-Z a-z 0-9 + / =), so cmd and wsl.exe see no quotes or special characters in it.
     const b64=Buffer.from(script).toString('base64');
