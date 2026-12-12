@@ -22,9 +22,9 @@ jobs:
     runs-on: windows-latest
     concurrency: desktop-${{ github.ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -35,8 +35,7 @@ jobs:
         run: |
           node -e "const f='desktop/package.json',p=require('./'+f);const [a,b]=p.version.split('.');p.version=a+'.'+b+'.'+process.env.GITHUB_RUN_NUMBER;require('fs').writeFileSync(f,JSON.stringify(p,null,2));console.log('version',p.version)"
 
-      - uses: microsoft/setup-msbuild@v2
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: microsoft/setup-msbuild@v3
 
       - name: Get FluidX3D and apply the FS Design Lab setup
         shell: bash
@@ -60,7 +59,9 @@ jobs:
           Expand-Archive gmsh.zip -DestinationPath gmshx
           $d = (Get-ChildItem gmshx -Directory -Filter "gmsh-*.data").FullName + "\data"
           New-Item -ItemType Directory -Force desktop/build/resources/gmsh | Out-Null
-          cl -nologo -O2 desktop/solvers/gmsh/gmsh-run.c -I"$d\include" "$d\lib\gmsh.dll.lib" -Fe:desktop/build/resources/gmsh/gmsh-run.exe
+          # MSVC environment from vswhere (no Node 20 action needed)
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl -nologo -O2 desktop\solvers\gmsh\gmsh-run.c -I`"$d\include`" `"$d\lib\gmsh.dll.lib`" -Fe:desktop\build\resources\gmsh\gmsh-run.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install and test
@@ -81,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: FS-Design-Lab-Setup
           path: desktop/dist/*.exe
