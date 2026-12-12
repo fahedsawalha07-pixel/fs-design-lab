@@ -1,6 +1,6 @@
 // Terms, privacy (EN/AR), your-data controls, licences, first-visit notice.
 (function(){
-const OWNER='[YOUR NAME OR TEAM NAME]', EMAIL='[YOUR EMAIL]', UPDATED='12 December 2026';
+const OWNER='Fahed Sawalha', EMAIL='Fahed.sawalha07@gmail.com', UPDATED='12 December 2026';
 const KEYS=[
   ['fs.vehicle','Car setup values (mass, wheelbase, tracks, CG, tyres, grip)','إعدادات السيارة (الكتلة، قاعدة العجلات، المسارات، مركز الثقل، الإطارات، التماسك)'],
   ['fs.chassis','Chassis frame geometry, tube sizes and materials, load cases and per-tube settings','هندسة الشاصي، أقطار الأنابيب ومواد التصنيع، حالات الأحمال وإعدادات كل أنبوب'],
