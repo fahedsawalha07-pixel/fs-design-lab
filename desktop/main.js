@@ -101,9 +101,11 @@ H('project:readFile',rel=>{const b=fs.readFileSync(P.resolve(needProject(),rel))
 H('project:readAbs',p=>{const ok=[runs.cache,current&&current.dir].filter(Boolean).some(r=>path.resolve(p).startsWith(path.resolve(r)+path.sep));if(!ok)throw new Error('Not allowed');return new Uint8Array(fs.readFileSync(p))});
 H('project:reveal',()=>shell.openPath(needProject()));
 H('tools:status',()=>tools.status());
-H('tools:install',async name=>{const id='install-'+name;const log=t=>send('job',{id,type:'log',text:t});
+let installQ=Promise.resolve();const installing=new Map(); // one install at a time; a repeat click joins the one in progress
+H('tools:install',name=>{if(installing.has(name))return installing.get(name);const p=installQ.then(()=>installOne(name));installQ=p.catch(()=>{});installing.set(name,p);p.finally(()=>installing.delete(name)).catch(()=>{});return p});
+async function installOne(name){const id='install-'+name;const log=t=>send('job',{id,type:'log',text:t});
   try{const f=name==='ccx'?await tools.installCalculix(log):name==='gmsh'?await tools.installGmsh(log):name==='openfoam-docker'?await tools.pullOpenFoam(log):null;send('job',{id,type:'done',result:{path:f}});return f}
-  catch(e){send('job',{id,type:'error',message:e.message});throw e}});
+  catch(e){send('job',{id,type:'error',message:e.message});throw e}}
 H('tools:locate',async name=>{const r=await dialog.showOpenDialog(win,{title:`Locate ${name}`,properties:['openFile']});if(r.canceled)return null;settings.paths[name]=r.filePaths[0];saveSettings();return r.filePaths[0]});
 H('tools:wsl',()=>tools.openWslInstaller());
 H('run:start',(kind,params)=>runs.start(kind,params,{projectDir:current&&current.dir}));

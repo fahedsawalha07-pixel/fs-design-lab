@@ -62,7 +62,13 @@ class Tools{
     onLine&&onLine(`Pulling ${OPENFOAM_IMAGE} (about 2 GB, once)…`);const r=await run(docker,['pull',OPENFOAM_IMAGE],{onLine,signal});if(r.code!==0)throw new Error('docker pull failed:\n'+r.tail)}
   // Opens a WSL terminal that installs OpenFOAM from the official OpenCFD apt repository (asks for the Linux password).
   openWslInstaller(){if(!WIN)throw new Error('WSL is Windows only');
-    const script='set -e; echo "Installing OpenFOAM v2412 from dl.openfoam.com (needs your Linux password)"; curl -s https://dl.openfoam.com/add-debian-repo.sh | sudo bash; sudo apt-get update; sudo apt-get install -y openfoam2412-default; echo; echo "Done. Close this window and press Check again in FS Design Lab."; read -p "Press Enter to close"';
-    require('child_process').spawn('cmd.exe',['/c','start','"OpenFOAM setup"','wsl.exe','-e','bash','-lc',script],{detached:true,windowsHide:false}).unref()}
+    const script=['#!/bin/bash','set -e',"trap 'echo; echo \"Something went wrong above. Copy the text and send it to the FS Design Lab team.\"; read -p \"Press Enter to close\"' ERR",
+      'echo "Installing OpenFOAM v2412 from dl.openfoam.com. Type your Linux password when asked."','curl -s https://dl.openfoam.com/add-debian-repo.sh | sudo bash',
+      'sudo apt-get update','sudo apt-get install -y openfoam2412-default','echo','echo "Done. Close this window, then open Solvers, Solver setup again in FS Design Lab."','read -p "Press Enter to close"'].join('\n')+'\n';
+    // Hand-built command line: Node's own quoting turns the start title into \"...\" and Windows then looks for a program called setup\.
+    // The script travels as base64 (only A-Z a-z 0-9 + / =), so cmd and wsl.exe see no quotes or special characters in it.
+    const b64=Buffer.from(script).toString('base64');
+    const line=`start "OpenFOAM setup" wsl.exe -e bash -lc "echo ${b64}|base64 -d >/tmp/fslab-openfoam.sh && bash /tmp/fslab-openfoam.sh"`;
+    require('child_process').spawn('cmd.exe',['/d','/c',line],{windowsVerbatimArguments:true,detached:true,windowsHide:false,stdio:'ignore'}).unref()}
 }
 module.exports={Tools,download,OPENFOAM_IMAGE};

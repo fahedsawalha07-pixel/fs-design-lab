@@ -127,6 +127,7 @@ async function guardedRun(kind,params,onDone){const ui=runUi();try{const r=await
 const noProjectNote=()=>st.project?'':'<div class="dk-banner">Results are kept only for this session until you create a project. <button class="btn small" type="button" onclick="document.getElementById(\'dk-projbtn\').click()">Create a project</button></div>';
 
 // --- setup
+const installs={q:Promise.resolve(),pending:new Set()};
 async function paneSetup(h){h.innerHTML='<p>Checking your computer…</p>';let s;try{s=await call(D.tools.status())}catch(e){h.innerHTML=`<p class="msg">${esc(e.message)}</p>`;return}
   const row=(name,ok,detail,btns)=>`<tr><td><b>${name}</b></td><td><span class="tag ${ok?'ok':'warn'}">${ok?'Ready':'Not set up'}</span></td><td class="note">${detail}</td><td style="white-space:nowrap">${btns}</td></tr>`;
   h.innerHTML=`<div class="card"><table class="dk-tools"><thead><tr><th>Tool</th><th>Status</th><th>Used for</th><th></th></tr></thead><tbody>
@@ -136,9 +137,14 @@ async function paneSetup(h){h.innerHTML='<p>Checking your computer…</p>';let s
   ${row('OpenFOAM v2412 in Docker',s.docker&&s.docker!=='not running'&&s.dockerImage,!s.docker?'Install Docker Desktop to use this.':s.docker==='not running'?'Docker is installed but not running. Start Docker Desktop.':s.dockerImage?'Official OpenCFD image is ready.':'Docker is ready. The OpenFOAM image is about 2 GB, downloaded once.',s.docker&&s.docker!=='not running'?`<button class="btn small" data-i="openfoam-docker">${s.dockerImage?'Update image':'Download image'}</button>`:'<button class="btn small" data-x="https://www.docker.com/products/docker-desktop/">Get Docker</button>')}
   ${s.wsl!==null||navigator.userAgent.includes('Windows')?row('OpenFOAM in WSL',s.wsl&&s.wsl!=='no OpenFOAM',s.wsl&&s.wsl!=='no OpenFOAM'?esc(s.wsl):s.wsl==='no OpenFOAM'?'WSL is installed, OpenFOAM is not.':'Needs WSL (run "wsl --install" in PowerShell as administrator, then restart).',`<button class="btn small" data-w="1">Install in WSL</button>`):''}
   </tbody></table><p class="note">This computer: ${s.cores} CPU threads, ${s.memGB} GB RAM. Use one of Docker or WSL for OpenFOAM; both run the same case.</p></div>${runBox()}`;
-  h.querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{const name=b.dataset.i;const ui=runUi();ui.onProgress({p:0.05,label:'Installing '+name});const id='install-'+name;
-    jobs.set(id,{onLog:ui.onLog,onProgress:ui.onProgress,resolve:()=>{},reject:()=>{}});$('#dk-cancel').hidden=true;
-    try{await call(D.tools.install(name));ui.end(true,'Installed');paneSetup(h)}catch(e){ui.end(false,'Install failed');ui.onLog(e.message)}finally{jobs.delete(id)}});
+  // Installs run one at a time: a second click queues it, and the button says so until its turn.
+  h.querySelectorAll('[data-i]').forEach(b=>{if(installs.pending.has(b.dataset.i)){b.disabled=true;b.textContent='Queued'}
+    b.onclick=()=>{const name=b.dataset.i;if(installs.pending.has(name))return;installs.pending.add(name);b.disabled=true;b.textContent='Queued';
+      installs.q=installs.q.then(async()=>{const btn=document.querySelector(`#dk-pane [data-i="${name}"]`);if(btn)btn.textContent='Installing…';
+        const ui=runUi();ui.onProgress({p:0.05,label:'Installing '+name});const id='install-'+name;
+        jobs.set(id,{onLog:ui.onLog,onProgress:ui.onProgress,resolve:()=>{},reject:()=>{}});$('#dk-cancel').hidden=true;
+        try{await call(D.tools.install(name));ui.end(true,'Installed '+name)}catch(e){ui.end(false,'Install of '+name+' failed');ui.onLog(e.message)}
+        finally{jobs.delete(id);installs.pending.delete(name);const pane=$('#dk-pane');if(!installs.pending.size&&pane&&solverTab==='setup')paneSetup(pane)}})}});
   h.querySelectorAll('[data-l]').forEach(b=>b.onclick=async()=>{try{await call(D.tools.locate(b.dataset.l));paneSetup(h)}catch(e){fail(e)}});
   h.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>D.openExternal(b.dataset.x));
   h.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>call(D.tools.openWslInstaller()).then(()=>toast('A terminal opened. Follow it, then come back and reopen this tab.')).catch(fail));
