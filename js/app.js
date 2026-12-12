@@ -1,7 +1,7 @@
 // Routing, materials, lessons and rules views.
 (function(){
 const inited={};
-const views={chassis:()=>FS.initChassis(),suspension:()=>FS.initSusp(),packaging:()=>FS.initPack(),tunnel:()=>FS.initAero(),materials:matUI,lessons:lessonUI,rules:rulesUI,terms:()=>FS.initTerms(),privacy:()=>FS.initPrivacy(),licences:()=>FS.initLicences()};
+const views=Object.assign({chassis:()=>FS.initChassis(),suspension:()=>FS.initSusp(),packaging:()=>FS.initPack(),tunnel:()=>FS.initAero(),materials:matUI,lessons:lessonUI,rules:rulesUI,terms:()=>FS.initTerms(),privacy:()=>FS.initPrivacy(),licences:()=>FS.initLicences()},FS.extraViews||{}); // extraViews: desktop-only tabs (js/desktop.js)
 function route(){let h=location.hash.slice(1);if(!views[h])h='chassis';
   document.querySelectorAll('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+h));
   document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+h)&&a.setAttribute('aria-current','page'));
