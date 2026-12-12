@@ -28,6 +28,7 @@
     "artifactName": "FS-Design-Lab-Setup-${version}.${ext}",
     "directories": {"output": "dist", "buildResources": "build"},
     "files": ["main.js", "preload.js", "config.json", "lib/**", "site/**", "package.json", "!**/*.map"],
+    "asarUnpack": ["lib/**"],
     "extraResources": [
       {"from": "build/resources/fluidx3d", "to": "fluidx3d", "filter": ["**/*"]},
       {"from": "build/resources/gmsh", "to": "gmsh", "filter": ["**/*"]},

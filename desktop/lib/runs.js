@@ -1,7 +1,7 @@
 // Solver jobs: CAD face preview, part FEA (gmsh + CalculiX), chassis frame FEA (CalculiX), car aero (FluidX3D or OpenFOAM).
 // Heavy working folders live in the app's cache (runs/<id>); small results are copied into the project's results/<id>/.
 const fs=require('fs'),path=require('path'),os=require('os');
-const {run}=require('./proc');const C=require('./calculix');const G=require('./gmsh');const STL=require('./stl');const OF=require('./openfoam');
+const {run,solverThreads}=require('./proc');const C=require('./calculix');const G=require('./gmsh');const STL=require('./stl');const OF=require('./openfoam');
 const {OPENFOAM_IMAGE}=require('./tools');const F=require('./frame');
 const WIN=process.platform==='win32';
 const isCad=f=>/\.(step|stp|iges|igs|brep)$/i.test(f);
@@ -22,7 +22,9 @@ class Runs{
   cancel(id){const j=this.jobs.get(id);if(j)j.ac.abort()}
   need(name){const f=this.tools.find(name);if(!f)throw new Error({ccx:'CalculiX is not installed yet. Open Solver setup and press Install.',gmsh:'gmsh is not installed yet. Open Solver setup and press Install.',fluidx3d:'FluidX3D is not in this build.'}[name]||name+' missing');return f}
   async gmsh(job,script,name,log){const g=this.need('gmsh');const f=path.join(job.dir,name);fs.writeFileSync(f,script);
-    const r=await run(g,[name,'-parse_and_exit'],{cwd:job.dir,signal:job.ac.signal,onLine:l=>{if(/Error|Warning|Meshing (surface|volume)|nodes/.test(l))log(l)}});
+    const seen=new Map();const r=await run(g,[name,'-parse_and_exit'],{cwd:job.dir,signal:job.ac.signal,onLine:l=>{if(!/Error|Warning|Meshing (surface|volume)|nodes/.test(l))return;
+      // OpenCASCADE repeats the same warning thousands of times on messy CAD; show each kind once
+      const key=l.replace(/\d+/g,'#').slice(0,80);const n=(seen.get(key)||0)+1;seen.set(key,n);if(n===1)log(l.length>300?l.slice(0,300)+'…':l);else if(n===2)log('(more warnings like the one above are hidden)')}});
     if(r.code!==0)throw new Error('gmsh failed:\n'+r.tail.split('\n').slice(-8).join('\n'))}
   copyIn(job,src){const dst=path.join(job.dir,'model'+path.extname(src).toLowerCase());fs.copyFileSync(src,dst);return path.basename(dst)}
 
@@ -54,17 +56,20 @@ class Runs{
   async part(job,p,log,progress){
     const ccx=this.need('ccx');const m=this.copyIn(job,p.model);
     progress(0.05,'Meshing with gmsh');await this.gmsh(job,G.volumeScript({step:m,groups:p.groups,size:p.size||4,order:2,out:'mesh.inp'}),'mesh.geo',log);
-    const mesh=C.parseInp(fs.readFileSync(path.join(job.dir,'mesh.inp'),'utf8'));
-    const nTet=mesh.blocks.filter(b=>/^C3D/.test(b.type||'')).reduce((s,b)=>s+b.elems.length,0);log(`Mesh: ${mesh.nodes.size} nodes, ${nTet} tetrahedra`);
-    const deck=C.partDeck({mesh,material:p.material,fixed:p.fixed,loads:p.loads,modes:p.modes||0});fs.writeFileSync(path.join(job.dir,'part.inp'),deck.text);
-    progress(0.3,'Solving with CalculiX');
-    const r=await run(ccx,['part'],{cwd:job.dir,signal:job.ac.signal,env:{OMP_NUM_THREADS:String(Math.max(1,os.cpus().length-1))},onLine:l=>{if(/error|warning|Factoring|frequency/i.test(l))log(l)}});
+    progress(0.2,'Checking the mesh');const prep=await this.worker(job,'deck',p);const nTet=prep.nTet;log(`Mesh: ${prep.nodes} nodes, ${nTet} tetrahedra`);
+    progress(0.3,'Solving with CalculiX (this can take a few minutes; Cancel stops it)');
+    const r=await run(ccx,['part'],{cwd:job.dir,signal:job.ac.signal,env:{OMP_NUM_THREADS:solverThreads()},onLine:l=>{if(/error|warning|Factoring|frequency/i.test(l))log(l)}});
     if(r.code!==0||!fs.existsSync(path.join(job.dir,'part.frd')))throw new Error('CalculiX failed:\n'+r.tail.split('\n').slice(-10).join('\n'));
     progress(0.9,'Reading results');
-    const res=C.partResults(mesh,fs.readFileSync(path.join(job.dir,'part.frd'),'utf8'));
+    const res=await this.worker(job,'results',p);
     const freq=C.parseDat(fs.readFileSync(path.join(job.dir,'part.dat'),'utf8')).flatMap(s=>s.freq).slice(0,p.modes||0);
     const allow=p.material.Sy;
-    return {kind:'part',vmMax:res.vmMax,vmAt:res.vmAt,uMax:res.uMax,sf:allow?allow/Math.max(res.vmMax,1e-9):null,allow,freq,nodes:mesh.nodes.size,elements:nTet,applied:deck.applied,surface:res.surface}}
+    return {kind:'part',vmMax:res.vmMax,vmAt:res.vmAt,uMax:res.uMax,sf:allow?allow/Math.max(res.vmMax,1e-9):null,allow,freq,nodes:prep.nodes,elements:nTet,applied:prep.applied,surface:res.surface}}
+  // run a part-worker task off the main thread; Cancel terminates it
+  worker(job,task,p){return new Promise((resolve,reject)=>{const {Worker}=require('worker_threads');const w=new Worker(path.join(__dirname,'part-worker.js').replace(/app\.asar([\\/])/,'app.asar.unpacked$1'),{workerData:{task,dir:job.dir,p}});
+    const stop=()=>{w.terminate();const e=new Error('Cancelled');e.cancelled=true;reject(e)};if(job.ac.signal.aborted)return stop();job.ac.signal.addEventListener('abort',stop,{once:true});
+    w.once('message',m=>{job.ac.signal.removeEventListener('abort',stop);w.terminate();m.ok?resolve(m.value):reject(new Error(m.error))});
+    w.once('error',e=>{job.ac.signal.removeEventListener('abort',stop);reject(e)})})}
 
   // params: frame model from the website's chassis section (see calculix.frameDeck)
   async chassis(job,model,log,progress){
