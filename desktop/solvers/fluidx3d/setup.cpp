@@ -8,6 +8,9 @@
 // The job file is written by the desktop app. The STL files it names are already in the canonical frame:
 // metres, flow along +x (car nose at the smallest x), z up, ground plane at z = 0, car centred on y = 0.
 // Output, written next to the job file: forces.csv, frames/<view>/image-*.png, done.txt
+#ifdef _MSC_VER
+#define _CRT_SECURE_NO_WARNINGS // getenv is fine here; MSVC /sdl would turn its deprecation warning into an error
+#endif
 #include "setup.hpp"
 #include <fstream>
 #include <map>
