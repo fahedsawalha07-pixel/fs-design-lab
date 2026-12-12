@@ -38,24 +38,30 @@ jobs:
       - uses: microsoft/setup-msbuild@v2
       - uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Build FluidX3D with the FS Design Lab setup
+      - name: Get FluidX3D and apply the FS Design Lab setup
         shell: bash
         run: |
           git clone https://github.com/ProjectPhysX/FluidX3D fx
           git -C fx checkout "$FLUIDX3D_COMMIT"
           node desktop/solvers/fluidx3d/configure.js fx
+
+      - name: Build FluidX3D
+        shell: pwsh
+        run: |
           msbuild fx/FluidX3D.sln -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
-          mkdir -p desktop/build/resources/fluidx3d
-          cp fx/bin/FluidX3D.exe desktop/build/resources/fluidx3d/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force desktop/build/resources/fluidx3d | Out-Null
+          Copy-Item fx/bin/FluidX3D.exe desktop/build/resources/fluidx3d/
 
       - name: Build the gmsh launcher
-        shell: bash
+        shell: pwsh
         run: |
-          curl -sSL -o gmsh.whl "$GMSH_WHEEL"
-          mkdir gmshx && tar -xf gmsh.whl -C gmshx
-          D=$(ls -d gmshx/gmsh-*.data/data)
-          mkdir -p desktop/build/resources/gmsh
-          cl -nologo -O2 desktop/solvers/gmsh/gmsh-run.c -I"$D/include" "$D/lib/gmsh.dll.lib" -Fe:desktop/build/resources/gmsh/gmsh-run.exe
+          Invoke-WebRequest -Uri $env:GMSH_WHEEL -OutFile gmsh.zip
+          Expand-Archive gmsh.zip -DestinationPath gmshx
+          $d = (Get-ChildItem gmshx -Directory -Filter "gmsh-*.data").FullName + "\data"
+          New-Item -ItemType Directory -Force desktop/build/resources/gmsh | Out-Null
+          cl -nologo -O2 desktop/solvers/gmsh/gmsh-run.c -I"$d\include" "$d\lib\gmsh.dll.lib" -Fe:desktop/build/resources/gmsh/gmsh-run.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install and test
         working-directory: desktop
