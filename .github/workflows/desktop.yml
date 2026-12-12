@@ -5,9 +5,9 @@ name: Desktop app
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'js/**', 'vendor/**', 'desktop/**', '.github/workflows/desktop.yml']
+    paths: ['index.html', 'js/**', 'vendor/**', 'fonts/**', 'desktop/**', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['index.html', 'js/**', 'vendor/**', 'desktop/**', '.github/workflows/desktop.yml']
+    paths: ['index.html', 'js/**', 'vendor/**', 'fonts/**', 'desktop/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
 permissions:

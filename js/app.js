@@ -1,13 +1,13 @@
 // Routing, materials, lessons and rules views.
 (function(){
 const inited={};
-const views=Object.assign({chassis:()=>FS.initChassis(),suspension:()=>FS.initSusp(),packaging:()=>FS.initPack(),tunnel:()=>FS.initAero(),materials:matUI,lessons:lessonUI,rules:rulesUI},FS.extraViews||{}); // extraViews: desktop-only tabs (js/desktop.js)
+const views=Object.assign({chassis:()=>FS.initChassis(),suspension:()=>FS.initSusp(),packaging:()=>FS.initPack(),tunnel:()=>FS.initAero(),materials:matUI,lessons:lessonUI,rules:rulesUI,terms:()=>FS.initTerms(),privacy:()=>FS.initPrivacy(),licences:()=>FS.initLicences()},FS.extraViews||{}); // extraViews: desktop-only tabs (js/desktop.js)
 function route(){let h=location.hash.slice(1);if(!views[h])h='chassis';
   document.querySelectorAll('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+h));
   document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+h)&&a.setAttribute('aria-current','page'));
   if(!inited[h]){inited[h]=true;try{views[h]()}catch(e){console.error(e);document.getElementById('v-'+h).insertAdjacentHTML('beforeend',`<p class="msg">This section hit an error: ${FS.esc(e.message)}</p>`)}}
   else if(h==='packaging'&&FS.packRefresh)FS.packRefresh();
-  try{localStorage.setItem('fs.tab',h)}catch(e){}}
+}
 window.addEventListener('hashchange',route);
 document.getElementById('carBtn').onclick=()=>FS.toggleDrawer(true);
 document.getElementById('scrim').onclick=()=>FS.toggleDrawer(false);
@@ -75,6 +75,6 @@ function rulesUI(){const rows=[
   ['All','Brake test','all four wheels lock; EV stops on mechanical brakes with TS off','IN 11.1'],
   ['All','Firewall','between the driver and fuel, hydraulic and coolant systems (and TS for EV)','T 4.8'],
  ];
- document.getElementById('rulesApp').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Area</th><th>Item</th><th>Requirement</th><th>Rule</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td style="white-space:nowrap">${r[3]}</td></tr>`).join('')}</tbody></table></div><p class="note">Source: Formula Student Rules 2027 Version 1.0. Event handbooks and later rule versions can change these; check the competition website.</p>`}
+ document.getElementById('rulesApp').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Area</th><th>Item</th><th>Requirement</th><th>Rule</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td style="white-space:nowrap">${r[3]}</td></tr>`).join('')}</tbody></table></div><p class="note">Summarised in our own words from the Formula Student Rules 2027, Version 1.0 (Formula Student Germany), with rule numbers so you can find the official text. Event handbooks and later versions can change these; the official rules always take priority. This tool is not affiliated with any Formula Student competition. <a href="#licences">Credits</a></p>`}
 route();
 })();
