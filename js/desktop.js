@@ -111,7 +111,7 @@ D.on.update(u=>{if(u.status==='ready')toast(`Update ${u.version} downloaded. It 
 async function pullNow(quiet){if(!st.shared)return;try{await saveLocal();const r=await call(D.team.pull());st.remote=false;renderChip();if(r.updated){if(!quiet)toast('Loaded teammates\' changes.');reportPull(r)}else if(!quiet)toast('You already have the latest version.')}catch(e){fail(e)}}
 
 // ---------------------------------------------------------------- Solvers tab ----------------------------------------------------------------
-const inited={};let solverTab='setup';
+const inited={};let solverTab=sessionStorage.getItem('dk.solverTab')||'setup';sessionStorage.removeItem('dk.solverTab');
 FS.extraViews={solvers:()=>{inited.solvers=true;drawSolvers()},team:()=>{inited.team=true;drawTeam()}};
 window.addEventListener('hashchange',()=>{if(location.hash==='#team'&&inited.team)drawTeam()});
 function drawSolvers(){const h=$('#solverApp');const tabs=[['setup','Solver setup'],['chassis','Chassis FEA'],['part','Part FEA'],['aero','Aero CFD'],['history','Run history']];
@@ -130,7 +130,11 @@ const noProjectNote=()=>st.project?'':'<div class="dk-banner">Results are kept o
 const installs={q:Promise.resolve(),pending:new Set()};
 async function paneSetup(h){h.innerHTML='<p>Checking your computer…</p>';let s;try{s=await call(D.tools.status())}catch(e){h.innerHTML=`<p class="msg">${esc(e.message)}</p>`;return}
   const row=(name,ok,detail,btns)=>`<tr><td><b>${name}</b></td><td><span class="tag ${ok?'ok':'warn'}">${ok?'Ready':'Not set up'}</span></td><td class="note">${detail}</td><td style="white-space:nowrap">${btns}</td></tr>`;
-  h.innerHTML=`<div class="card"><table class="dk-tools"><thead><tr><th>Tool</th><th>Status</th><th>Used for</th><th></th></tr></thead><tbody>
+  h.innerHTML=`<div class="card" style="margin-bottom:12px"><h3>Which tab do I use?</h3><ul class="note" style="margin:0;padding-left:18px">
+    <li><b>Chassis FEA</b>: the tube frame. Uses the frame from the Chassis tab, or imports one from CAD. Needs CalculiX, and gmsh to import.</li>
+    <li><b>Part FEA</b>: one solid part, such as an upright or rocker (fs-test-car/fea_parts). Needs CalculiX and gmsh.</li>
+    <li><b>Aero CFD</b>: drag and downforce of the whole car body (fs-test-car/aero). Needs FluidX3D, or OpenFOAM for the slower final check.</li></ul></div>
+  <div class="card"><table class="dk-tools"><thead><tr><th>Tool</th><th>Status</th><th>Used for</th><th></th></tr></thead><tbody>
   ${row('CalculiX 2.24',s.ccx,s.ccx?esc(s.ccx):'Frame and part FEA. About 90 MB from conda-forge.',`<button class="btn small" data-i="ccx">${s.ccx?'Reinstall':'Install'}</button> <button class="btn small" data-l="ccx">Locate…</button>`)}
   ${row('gmsh 4.15',s.gmsh,s.gmsh?esc(s.gmsh):'Reads STEP and IGES, makes FEA meshes. About 42 MB.',`<button class="btn small" data-i="gmsh">${s.gmsh?'Reinstall':'Install'}</button> <button class="btn small" data-l="gmsh">Locate…</button>`)}
   ${row('FluidX3D',s.fluidx3d,s.fluidx3d?'Included with the app. Runs on your graphics card (OpenCL).':'Not included in this build.','')}
@@ -158,15 +162,60 @@ function chassisModel(){const cap=FS._frameCapture;if(!cap||!cap.calls.length)re
     const fx={};for(const d of c.fixed){const n=Math.floor(d/6);(fx[n]=fx[n]||[]).push(d%6+1)}
     const torsion=ci===nCases;model.cases.push({id:torsion?'torsion':(FS.chassis.cases[ci]||{}).id||'c'+ci,name:torsion?'Torsion test (1 kN·m)':(FS.chassis.cases[ci]||{}).name||'Case '+(ci+1),torsion,loads,fixed:Object.entries(fx).map(([n,d])=>[+n,d])})});
   return {model,browser:cap.calls.map(c=>c.res?c.res.res.map(r=>r.vm):null)}}
-function paneChassis(h){
-  h.innerHTML=`${noProjectNote()}<div class="cols"><div class="card"><h3>Re-solve the chassis in CalculiX</h3><p class="note">Takes the frame, tube sizes, materials and every load case from the Chassis tab, exactly as the quick solver sees them, and solves them with CalculiX quadratic pipe beam elements. Use it to confirm the quick numbers before you order tube.</p>
-  <div class="row"><label for="dk-nseg">Elements per tube</label><select id="dk-nseg"><option>1</option><option selected>2</option><option>4</option></select></div>
-  <p style="margin-top:10px"><button class="btn primary" id="dk-ch-run" type="button">Run CalculiX</button></p></div><div class="card" id="dk-ch-kpi"><h3>Result</h3><p class="note">Run the solver to compare.</p></div></div>
+function chassisInfo(){let c=null;try{c=JSON.parse(localStorage.getItem('fs.chassis')||'null')}catch(e){}
+  if(c&&c.custom&&c.custom.nodes)return {custom:true,nodes:c.custom.nodes.length,members:c.custom.members.length,src:c.custom.source||''};return {custom:false}}
+const frameImp={model:'',fwd:'-x',up:'+z',frontAxle:0,ground:0,res:null,vols:null};
+function paneChassis(h){const ci=chassisInfo();
+  h.innerHTML=`${noProjectNote()}<p class="note" style="max-width:90ch">Chassis FEA checks the <b>tube frame</b> with CalculiX. Step 1 picks the frame, step 2 solves it with the load cases from the Chassis tab. For one machined part (upright, rocker, bracket) use <b>Part FEA</b> instead.</p>
+  <div class="cols"><div class="card"><h3>1. The frame to check</h3>
+   <p id="dk-ch-now">${ci.custom?`Now using <b>your imported frame</b>${ci.src?' from '+esc(ci.src):''}: ${ci.nodes} nodes, ${ci.members} tubes.`:'Now using the <b>parametric frame</b> from the Chassis tab.'} <button class="btn small" type="button" id="dk-ch-open">Open the Chassis tab</button></p>
+   <details id="dk-fi" ${frameImp.res?'open':''}><summary style="cursor:pointer;font-weight:600;margin:8px 0">Import a frame from CAD (STEP or IGES)…</summary>
+    <p class="note">Best: the frame on its own, as weldment tube bodies or as the 3D sketch of tube centrelines. A whole car also works if the frame body has frame, chassis or spaceframe in its name (try fs_test_car_assembly.step). Only round tubes are found.</p>
+    <div class="row wide"><select id="dk-fm"><option value="">Choose a STEP or IGES file…</option></select></div><button class="btn small" id="dk-fimp" type="button">Import STEP/IGES…</button>
+    <div class="row"><label for="dk-ffwd">Nose points along</label><select id="dk-ffwd">${[['-x','−X'],['+x','+X'],['-y','−Y'],['+y','+Y'],['-z','−Z'],['+z','+Z']].map(([v,l])=>`<option value="${v}" ${frameImp.fwd===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="row"><label for="dk-fup">Up is</label><select id="dk-fup">${[['+z','+Z'],['+y','+Y'],['-y','−Y'],['-z','−Z']].map(([v,l])=>`<option value="${v}" ${frameImp.up===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    ${FS.num('dk-fax','Front axle position in the CAD file (mm along the car)',frameImp.frontAxle)}${FS.num('dk-fgr','Ground height in the CAD file (mm)',frameImp.ground)}
+    <p><button class="btn" id="dk-ffind" type="button">Find the tubes</button></p><div id="dk-fres"></div></details></div>
+   <div class="card"><h3>2. Solve</h3><p class="note">Uses the tube sizes, materials and load cases from the Chassis tab and solves them with CalculiX pipe beam elements, to confirm the quick numbers before you order tube.</p>
+   <div class="row"><label for="dk-nseg">Elements per tube</label><select id="dk-nseg"><option>1</option><option selected>2</option><option>4</option></select></div>
+   <p style="margin-top:10px"><button class="btn primary" id="dk-ch-run" type="button">Run CalculiX</button></p><div id="dk-ch-kpi"><p class="note">Results appear here.</p></div></div></div>
   ${runBox()}<div class="stage" id="dk-ch-stage" style="margin-top:14px" hidden><div class="legend"><div class="ramp"></div><div style="display:flex;justify-content:space-between"><span>0</span><span>Stress ÷ allowable</span><span>1</span></div></div></div><div id="dk-ch-table" style="margin-top:14px"></div>`;
+  $('#dk-ch-open').onclick=()=>{location.hash='#chassis'};
+  const sel=$('#dk-fm');const fill=async pick=>{const fs_=await modelOptions(/\.(step|stp|iges|igs)$/i);sel.innerHTML='<option value="">Choose a STEP or IGES file…</option>'+fs_.map(f=>`<option value="${esc(f.abs)}">${esc(f.name)}</option>`).join('');
+    const v=pick||frameImp.model;if(v){if(![...sel.options].some(o=>o.value===v))sel.insertAdjacentHTML('beforeend',`<option value="${esc(v)}">${esc(v.split(/[\\/]/).pop())}</option>`);sel.value=v}};
+  fill();$('#dk-fimp').onclick=async()=>{try{const f=await call(D.project.importFile('cad'));if(f){frameImp.model=f.abs;frameImp.vols=null;await fill(f.abs)}}catch(e){fail(e)}};
+  sel.onchange=()=>{frameImp.model=sel.value;frameImp.vols=null;frameImp.res=null;$('#dk-fres').innerHTML=''};
+  $('#dk-ffind').onclick=()=>findTubes();if(frameImp.res)showFrameRes();
+  async function findTubes(){frameImp.model=sel.value;frameImp.fwd=$('#dk-ffwd').value;frameImp.up=$('#dk-fup').value;frameImp.frontAxle=+$('#dk-fax').value||0;frameImp.ground=+$('#dk-fgr').value||0;
+    if(!frameImp.model){toast('Choose or import a STEP or IGES file first.');return}const ui=runUi();
+    try{frameImp.res=await startJob('frame',{model:frameImp.model,fwd:frameImp.fwd,up:frameImp.up,frontAxle:frameImp.frontAxle,ground:frameImp.ground,vols:frameImp.vols},ui);ui.end(true,`${frameImp.res.members.length} tubes found`);showFrameRes()}
+    catch(e){ui.end(false,'Failed');ui.onLog(e.message);fail(new Error(e.message.split('\n')[0]))}}
+  function showFrameRes(){const r=frameImp.res;const box=$('#dk-fres');if(!r)return;
+    const sizes={};r.members.forEach(m=>{const k=m.D?(m.t?`${m.D} × ${m.t} mm`:`${m.D} mm (wall not in the file)`):'no size';sizes[k]=(sizes[k]||0)+1});
+    const bodies=r.bodies.filter(b=>b.tubeFaces).sort((a,b)=>(b.use-a.use)||(b.tubeFaces-a.tubeFaces));
+    box.innerHTML=`<p><b>${r.nodes.length} nodes, ${r.members.length} tubes</b> (${Object.entries(sizes).map(([k,v])=>`${v} × ${esc(k)}`).join(', ')}).</p>
+     ${r.warnings.map(w=>`<p class="msg">${esc(w)}</p>`).join('')}
+     ${bodies.length>1?`<p class="note">Bodies with round tubes. Tick the ones that are the frame, then press Find the tubes again.</p><div class="scroll" style="max-height:160px">${bodies.map(b=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-vol="${b.vol}" ${b.use?'checked':''}> ${esc(b.name||'Body '+b.vol)} <span class="note">(${b.tubeFaces} tube faces)</span></label>`).join('')}</div>`:''}
+     ${framePreview(r)}
+     <p><button class="btn primary" id="dk-fuse" type="button" ${r.members.length?'':'disabled'}>Use this frame</button></p>
+     <p class="note">This replaces the frame in the Chassis tab. Tube sizes from the file are set per tube; tubes with no size use the rear-frame group size until you change them there. Going back to the parametric frame is one click in the Chassis tab.</p>`;
+    box.querySelectorAll('[data-vol]').forEach(c=>c.onchange=()=>{frameImp.vols=[...box.querySelectorAll('[data-vol]:checked')].map(x=>+x.dataset.vol)});
+    $('#dk-fuse').onclick=useFrame}
+  function useFrame(){const r=frameImp.res;let c={};try{c=JSON.parse(localStorage.getItem('fs.chassis')||'{}')||{}}catch(e){}
+    c.custom={nodes:r.nodes,members:r.members.map(m=>({n1:m.n1,n2:m.n2,g:m.g||'rear'})),source:frameImp.model.split(/[\\/]/).pop()};
+    c.overrides={};r.members.forEach((m,i)=>{if(m.D){const o={D:m.D};if(m.t)o.t=m.t;c.overrides[i]=o}});
+    localStorage.setItem('fs.chassis',JSON.stringify(c));sessionStorage.setItem('dk.solverTab','chassis');frameImp.res=null;
+    toast('Frame loaded. Reloading so the Chassis tab picks it up…');setTimeout(()=>location.reload(),600)}
   $('#dk-ch-run').onclick=async()=>{let cm=chassisModel();
     if(!cm){const back=location.hash;location.hash='#chassis';await new Promise(r=>setTimeout(r,600));location.hash=back;await new Promise(r=>setTimeout(r,200));cm=chassisModel()}
     if(!cm){toast('Open the Chassis tab once so the frame is built, then come back.','bad');return}
     cm.model.nseg=+$('#dk-nseg').value;guardedRun('chassis',cm.model,r=>showChassis(r,cm))}}
+// side and top views of an imported frame, as a quick check that the tubes and joints look right
+function framePreview(r){if(!r.nodes.length)return '';const P=r.nodes.map(n=>n.x);const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),zs=P.map(p=>p[2]);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),z0=Math.min(...zs,0),z1=Math.max(...zs);const W=460,pad=8;
+  const view=(a,b,b0,b1,label)=>{const s=(W-2*pad)/Math.max(x1-x0,1),H=Math.max(40,(b1-b0)*s+2*pad);const X=v=>pad+(v-x0)*s,Y=v=>H-pad-(v-b0)*s;
+    return `<figure style="margin:6px 0"><svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;background:#f3f4f6;border-radius:6px">${r.members.map(m=>{const p=P[m.n1],q=P[m.n2];return `<line x1="${X(p[a]).toFixed(1)}" y1="${Y(p[b]).toFixed(1)}" x2="${X(q[a]).toFixed(1)}" y2="${Y(q[b]).toFixed(1)}" stroke="${m.D?'#3a3f47':'#e07b00'}" stroke-width="1.8"/>`}).join('')}${P.map(p=>`<circle cx="${X(p[a]).toFixed(1)}" cy="${Y(p[b]).toFixed(1)}" r="2" fill="#d7261e"/>`).join('')}</svg><figcaption class="note">${label}</figcaption></figure>`};
+  return view(0,2,z0,z1,'Side view (front on the left, ground at the bottom)')+view(0,1,y0,y1,'Top view')}
 function showChassis(r,cm){
   const real=r.cases.filter(c=>c.ok&&!c.torsion);const n=cm.model.members.length;
   const envC=new Array(n).fill(0),envB=new Array(n).fill(0);
@@ -191,12 +240,13 @@ function showChassis(r,cm){
 const part={model:null,faces:null,sel:{},mode:'FIX'};
 async function modelOptions(filter){let files=[];try{files=await call(D.project.files())}catch(e){}return files.filter(f=>filter.test(f.name))}
 function panePart(h){
-  h.innerHTML=`${noProjectNote()}<div class="tool"><div class="ctrl"><h3>1. Part</h3><div class="row wide"><select id="dk-pm"><option value="">Choose a STEP or IGES file…</option></select></div><button class="btn small" id="dk-pimp" type="button">Import STEP/IGES…</button>
-   <div class="row"><label for="dk-psz">Mesh size (mm)</label><input id="dk-psz" type="number" step="any" value="4"></div><button class="btn" id="dk-pload" type="button">Show faces</button>
-   <h3>2. Supports and load</h3><p class="note">Pick a mode, then click faces in the view. Click again to remove.</p>
+  h.innerHTML=`${noProjectNote()}<p class="note" style="max-width:90ch">Part FEA checks <b>one solid part</b>, such as an upright, rocker, wishbone or wing element, with CalculiX. Try the files in fs-test-car/fea_parts, for example front_upright.step. Not for a whole car: use Chassis FEA for the tube frame.</p><div class="tool"><div class="ctrl"><h3>1. Choose the part</h3><div class="row wide"><select id="dk-pm"><option value="">Choose a STEP or IGES file…</option></select></div><button class="btn small" id="dk-pimp" type="button">Import STEP/IGES…</button>
+   <div class="row"><label for="dk-psz">Mesh size (mm)</label><input id="dk-psz" type="number" step="any" value="4"></div><p class="note" id="dk-psug">Smaller is more accurate but slower. After step 2 the app suggests a size for this part.</p>
+   <h3>2. Show the part</h3><button class="btn" id="dk-pload" type="button">Show faces</button><p class="msg" id="dk-pwarn" hidden></p>
+   <h3>3. Click the supports and the load</h3><p class="note">Choose Fixed faces and click the faces that are bolted or held. Then choose Loaded faces and click where the force goes in. Click a face again to remove it.</p>
    <div class="row2"><button class="btn small" id="dk-mfix" aria-pressed="true" type="button">Fixed faces</button><button class="btn small" id="dk-mload" aria-pressed="false" type="button">Loaded faces</button></div>
    <div class="row2">${FS.num('dk-fx','Fx (N)',0)}${FS.num('dk-fy','Fy (N)',0)}</div>${FS.num('dk-fz','Fz (N)',-1000)}<p class="note">The force is spread evenly over the loaded faces. Axes are the CAD file's axes.</p>
-   <h3>3. Material</h3><div class="row wide"><select id="dk-pmat">${FS.matOptions('al7075')}</select></div>${FS.num('dk-pmodes','Natural frequencies to find',3,1)}
+   <h3>4. Material, then run</h3><div class="row wide"><select id="dk-pmat">${FS.matOptions('al7075')}</select></div>${FS.num('dk-pmodes','Natural frequencies to find',3,1)}
    <button class="btn primary" id="dk-prun" type="button">Run CalculiX</button><p class="note" id="dk-psel"></p></div>
    <div><div class="stage" id="dk-pstage"><div class="legend" id="dk-plegend" hidden><div class="ramp"></div><div style="display:flex;justify-content:space-between"><span>0</span><span id="dk-plmax">σvm</span></div></div></div><div id="dk-pres"></div></div></div>${runBox()}`;
   const sel=$('#dk-pm');const fill=async(pick)=>{const fs_=await modelOptions(/\.(step|stp|iges|igs)$/i);sel.innerHTML='<option value="">Choose a STEP or IGES file…</option>'+fs_.map(f=>`<option value="${esc(f.abs)}">${esc(f.name)}</option>`).join('');if(pick){if(![...sel.options].some(o=>o.value===pick))sel.insertAdjacentHTML('beforeend',`<option value="${esc(pick)}">${esc(pick.split(/[\\/]/).pop())}</option>`);sel.value=pick}else if(part.model)sel.value=part.model};
@@ -206,7 +256,8 @@ function panePart(h){
   $('#dk-mfix').onclick=()=>setMode('FIX');$('#dk-mload').onclick=()=>setMode('LOAD');
   $('#dk-pload').onclick=loadFaces;
   async function loadFaces(){part.model=sel.value;if(!part.model){toast('Choose or import a STEP file first.');return}const ui=runUi();
-    try{const r=await startJob('faces',{model:part.model,size:+$('#dk-psz').value||4},ui);ui.end(true,`${r.faces.length} faces`);part.faces=r.faces;part.sel={};drawFaces()}catch(e){ui.end(false,'Failed');ui.onLog(e.message)}}
+    try{const r=await startJob('faces',{model:part.model,size:+$('#dk-psz').value||4},ui);ui.end(true,`${r.faces.length} faces`);part.faces=r.faces;part.sel={};drawFaces();
+      const w=$('#dk-pwarn');w.hidden=!r.warning;w.textContent=r.warning||'';if(r.suggest)$('#dk-psug').textContent=`Suggested mesh size for this part: about ${r.suggest} mm (it is ${Math.round(r.diag)} mm across). Smaller is more accurate but slower.`}catch(e){ui.end(false,'Failed');ui.onLog(e.message)}}
   function drawFaces(result){const stage=$('#dk-pstage');if(!stage._vw){stage._vw=FS.viewer(stage);if(stage._vw){stage.appendChild(FS.viewButtons(stage._vw));stage._vw.grid.visible=false;
       stage._vw.renderer.domElement.addEventListener('click',ev=>pick(ev,stage._vw))}}const vw=stage._vw;if(!vw)return;vw.clear();const S=1e-3;const box=new THREE.Box3();
     if(result){const s=result.surface;const g=new THREE.BufferGeometry();const pos=new Float32Array(s.pos.length);const k=+($('#dk-pdef')&&$('#dk-pdef').value)||0;
@@ -238,7 +289,7 @@ const aeroP=()=>{const v=FS.vehicle||{};const a=FS.aero||{};let saved={};try{sav
     vramMB:6000,flowthroughs:4,quality:'coarse',backend:navigator.userAgent.includes('Windows')?'docker':'docker',cores:Math.max(1,(navigator.hardwareConcurrency||4)-2),body:'',frontWheels:'',rearWheels:''},saved,{wheelbase:v.wheelbase||1550})};
 function paneAero(h){const p=aeroP();const sv=()=>localStorage.setItem('fs.desktopAero',JSON.stringify(p));
   const sel=(id,label,opts,val)=>`<div class="row"><label for="${id}">${label}</label><select id="${id}">${opts.map(([v,l])=>`<option value="${v}" ${String(v)===String(val)?'selected':''}>${l}</option>`).join('')}</select></div>`;
-  h.innerHTML=`${noProjectNote()}<div class="tool"><div class="ctrl"><h3>Car model</h3>
+  h.innerHTML=`${noProjectNote()}<p class="note" style="max-width:90ch">Aero CFD runs real CFD on the <b>outside shape of the car</b>: drag, downforce and balance. Load the body as STL or STEP (for the test car: fs-test-car/aero/body.stl, plus front_wheels.stl and rear_wheels.stl). The website's Wind tunnel is the quick estimate; this is the full simulation.</p><div class="tool"><div class="ctrl"><h3>Car model</h3>
    ${['body','frontWheels','rearWheels'].map(k=>`<div class="row wide"><label for="dk-a-${k}">${{body:'Body (required)',frontWheels:'Front wheels (optional, rotate)',rearWheels:'Rear wheels (optional, rotate)'}[k]}</label><select id="dk-a-${k}"></select></div>`).join('')}
    <button class="btn small" id="dk-aimp" type="button">Import STL/STEP…</button>
    ${sel('dk-a-units','STL units',[['mm','mm'],['m','m'],['in','inch']],p.units)}${sel('dk-a-fwd','Nose points along',[['-x','−X'],['+x','+X'],['-y','−Y'],['+y','+Y']],p.fwd)}${sel('dk-a-up','Up is',[['+z','+Z'],['+y','+Y']],p.up)}

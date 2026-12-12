@@ -30,6 +30,9 @@ class Tools{
     if(name==='gmsh'){const f=path.join(this.root,'gmsh',this.exe('gmsh-run'));if(fs.existsSync(f)&&this.gmshLib())return f;return which('gmsh')}
     if(name==='fluidx3d'){for(const f of [path.join(this.resources,'fluidx3d',this.exe('FluidX3D')),path.join(this.root,'fluidx3d',this.exe('FluidX3D'))])if(fs.existsSync(f))return f;return null}
     return which(name)}
+  // the installed launcher is a copy made at install time; refresh it when the app ships a newer one (e.g. --frame-samples)
+  refreshLauncher(){const src=path.join(this.resources,'gmsh',this.exe('gmsh-run')),dst=path.join(this.root,'gmsh',this.exe('gmsh-run'));
+    try{if(!fs.existsSync(src)||!fs.existsSync(dst))return false;const a=fs.readFileSync(src),b=fs.readFileSync(dst);if(a.equals(b))return false;fs.copyFileSync(src,dst);if(!WIN)fs.chmodSync(dst,0o755);return true}catch(e){return false}}
   gmshLib(){const d=path.join(this.root,'gmsh');try{return fs.readdirSync(d).find(f=>/^(lib)?gmsh.*\.(dll|so[.\d]*)$/.test(f))}catch(e){return null}}
   async status(){
     const s={ccx:this.find('ccx'),gmsh:this.find('gmsh'),fluidx3d:this.find('fluidx3d'),docker:null,dockerImage:false,wsl:null,cores:os.cpus().length,memGB:Math.round(os.totalmem()/2**30)};
