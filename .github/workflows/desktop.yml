@@ -59,6 +59,8 @@ jobs:
           Expand-Archive gmsh.zip -DestinationPath gmshx
           $d = (Get-ChildItem gmshx -Directory -Filter "gmsh-*.data").FullName + "\data"
           New-Item -ItemType Directory -Force desktop/build/resources/gmsh | Out-Null
+          Copy-Item "$d\share\doc\gmsh\LICENSE.txt" desktop/build/resources/gmsh/LICENSE-gmsh.txt
+          Copy-Item desktop/solvers/gmsh/LICENSE-gmsh.md, desktop/solvers/gmsh/gmsh-run.c desktop/build/resources/gmsh/
           # MSVC environment from vswhere (no Node 20 action needed)
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl -nologo -O2 desktop\solvers\gmsh\gmsh-run.c -I`"$d\include`" `"$d\lib\gmsh.dll.lib`" -Fe:desktop\build\resources\gmsh\gmsh-run.exe"
@@ -75,12 +77,38 @@ jobs:
         working-directory: desktop
         run: npm run dist
 
-      - name: Build and publish release
+      # Create the release as a draft first. electron-builder uploads its files in parallel, and if each upload
+      # tries to create the release itself, one of them fails and latest.yml (needed by auto-update) is lost.
+      - name: Create draft release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v=$(node -p "require('./desktop/package.json').version")
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$v" -f target_commitish="$GITHUB_SHA" -f name="$v" -F draft=true --jq .id)
+          echo "RELEASE_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Build and upload release files
         if: github.event_name != 'pull_request'
         working-directory: desktop
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release
+
+      - name: Check files and publish release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --jq '.[].name')
+          echo "$assets"
+          for f in latest.yml "FS-Design-Lab-Setup-$APP_VERSION.exe" "FS-Design-Lab-Setup-$APP_VERSION.exe.blockmap"; do
+            grep -qxF "$f" <<< "$assets" || { echo "::error::missing release file $f"; exit 1; }
+          done
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=true >/dev/null
 
       - uses: actions/upload-artifact@v7
         with:
