@@ -159,23 +159,26 @@ function partDeck(part){
   return {text:L.join('\n')+'\n',applied,usedNodes:usedN};
 }
 
-// Minimal ASCII .frd reader: returns [{name:'DISP'|'STRESS', step, values:Map(node->array)}], plus nodes
-function parseFrd(text){
-  const lines=text.split(/\r?\n/);const out=[];let i=0;const nodes=new Map();let step=0;
-  while(i<lines.length){const l=lines[i];
-    if(/^\s+2C/.test(l)){i++;while(i<lines.length&&!/^ -3/.test(lines[i])){const s=lines[i];if(s.startsWith(' -1')){nodes.set(parseInt(s.slice(3,13)),[+s.slice(13,25),+s.slice(25,37),+s.slice(37,49)])}i++}continue}
-    if(/^\s+1PSTEP/.test(l)){step=parseInt(l.slice(24,36))||step+1}
-    if(/^ -4/.test(l)){const name=l.slice(5,13).trim();const ncomp=parseInt(l.slice(13,18));const vals=new Map();i++;
-      while(i<lines.length&&/^ -5/.test(lines[i]))i++;
-      while(i<lines.length&&!/^ -3/.test(lines[i])){const s=lines[i];if(s.startsWith(' -1')){const id=parseInt(s.slice(3,13));const arr=[];for(let k=13;k+12<=s.length;k+=12)arr.push(+s.slice(k,k+12));
-          // continuation lines (-2) for >6 components
-          let j=i+1;while(j<lines.length&&lines[j].startsWith(' -2')){const c=lines[j];for(let k=13;k+12<=c.length;k+=12)arr.push(+c.slice(k,k+12));j++}
-          vals.set(id,arr);i=j;continue}
-        i++}
-      out.push({name,step,ncomp,values:vals});continue}
-    i++}
-  return {nodes,results:out};
+// Minimal ASCII .frd reader, fed one line at a time so big files can be streamed: results [{name:'DISP'|'STRESS', step, values:Map(node->array)}], plus nodes.
+// first:true keeps only the first block of each name (the static step), which skips the mode shapes of a frequency step.
+class FrdParser{
+  constructor({first=false}={}){this.first=first;this.nodes=new Map();this.results=[];this.step=0;this.mode=null;this.block=null;this.last=null;this.skip=false}
+  line(l){
+    if(this.mode==='nodes'){if(l.startsWith(' -3')){this.mode=null;return}if(l.startsWith(' -1'))this.nodes.set(parseInt(l.slice(3,13)),[+l.slice(13,25),+l.slice(25,37),+l.slice(37,49)]);return}
+    if(this.mode==='block'){
+      if(l.startsWith(' -3')){this.mode=null;if(!this.skip)this.results.push(this.block);this.block=null;this.last=null;return}
+      if(this.skip)return;
+      if(l.startsWith(' -1')){const arr=[];for(let k=13;k+12<=l.length;k+=12)arr.push(+l.slice(k,k+12));this.last=arr;this.block.values.set(parseInt(l.slice(3,13)),arr);return}
+      if(l.startsWith(' -2')&&this.last){for(let k=13;k+12<=l.length;k+=12)this.last.push(+l.slice(k,k+12));return}
+      return}
+    if(/^\s+2C/.test(l)){this.mode='nodes';return}
+    if(/^\s+1PSTEP/.test(l)){this.step=parseInt(l.slice(24,36))||this.step+1;return}
+    if(l.startsWith(' -4')){const name=l.slice(5,13).trim();this.block={name,step:this.step,ncomp:parseInt(l.slice(13,18)),values:new Map()};
+      this.skip=this.first&&this.results.some(r=>r.name===name);this.mode='block';return}}
+  done(){return {nodes:this.nodes,results:this.results}}
 }
+function parseFrd(text,opts){const p=new FrdParser(opts);for(const l of text.split(/\r?\n/))p.line(l);return p.done()}
+async function parseFrdFile(file,opts){const rl=require('readline').createInterface({input:require('fs').createReadStream(file),crlfDelay:Infinity});const p=new FrdParser(opts);for await(const l of rl)p.line(l);return p.done()}
 const vonMises=([xx,yy,zz,xy,yz,zx])=>Math.sqrt(0.5*((xx-yy)**2+(yy-zz)**2+(zz-xx)**2)+3*(xy*xy+yz*yz+zx*zx));
 
 // Boundary triangles of a tet mesh (each quadratic face split into 4 linear triangles), for colouring in three.js.
@@ -189,8 +192,8 @@ function boundaryFaces(mesh){
   return tris;
 }
 
-function partResults(mesh,frdText){
-  const frd=parseFrd(frdText);
+function partResults(mesh,frdIn){
+  const frd=typeof frdIn==='string'?parseFrd(frdIn):frdIn;
   const disp=frd.results.find(r=>r.name==='DISP'),str=frd.results.find(r=>r.name==='STRESS');
   if(!disp||!str)throw new Error('CalculiX did not write displacement and stress results.');
   const tris=boundaryFaces(mesh);const used=new Set();tris.forEach(t=>t.forEach(n=>used.add(n)));
@@ -206,4 +209,4 @@ function partResults(mesh,frdText){
   return {vmMax,vmAt,uMax,surface:{pos:Array.from(pos),u:Array.from(u),vm:Array.from(vm),idx:Array.from(idx)}};
 }
 
-module.exports={frameDeck,parseDat,frameResults,memberStress,parseInp,partDeck,tractionLoads,parseFrd,partResults,boundaryFaces,vonMises};
+module.exports={frameDeck,parseDat,frameResults,memberStress,parseInp,partDeck,tractionLoads,parseFrd,parseFrdFile,FrdParser,partResults,boundaryFaces,vonMises};
