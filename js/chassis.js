@@ -18,7 +18,10 @@ FS.getSusp = ()=>{ if(!FS.susp){let s=null;try{s=JSON.parse(localStorage.getItem
   FS.susp={front:s?.front||FS.defaultSusp(FS.vehicle,false), rear:s?.rear||FS.defaultSusp(FS.vehicle,true), links:s?.links||{}}} return FS.susp};
 
 function frame(){ if(st.custom){const idx={};st.custom.nodes.forEach((n,i)=>idx[n.id]=i);return {nodes:st.custom.nodes,members:st.custom.members,idx}} return FS.buildFrame(st.params,FS.vehicle)}
-function secOf(m,i){const o=st.overrides[i]||st.groupSec[m.g]||{D:25.4,t:1.25,mat:'ses-steel'};return {...FS.tube(o.D,o.t),mat:FS.mat(o.mat),matId:o.mat,over:!!st.overrides[i]}}
+function secOf(m,i){const g=st.groupSec[m.g]||{D:25.4,t:1.25,mat:'ses-steel'};const o=st.overrides[i]||{};
+  const D=o.D??g.D,t=o.t??g.t,matId=o.mat||g.mat;return {...FS.tube(D,t),mat:FS.mat(matId),matId,ownMat:!!o.mat,ownSize:o.D!=null||o.t!=null,over:!!st.overrides[i]}}
+function setOver(i,patch){const o={...(st.overrides[i]||{}),...patch};for(const k of Object.keys(o))if(o[k]===undefined||o[k]===null||o[k]==='')delete o[k];if(Object.keys(o).length)st.overrides[i]=o;else delete st.overrides[i]}
+function migrate(fr){for(const k of Object.keys(st.overrides)){const m=fr.members[k];if(!m){delete st.overrides[k];continue}const g=st.groupSec[m.g];const o=st.overrides[k];if(g&&o.mat===g.mat)delete o.mat;if(g&&o.D===g.D&&o.t===g.t){delete o.D;delete o.t}if(!Object.keys(o).length)delete st.overrides[k]}}
 const allow=(mat)=> (mat.weld && mat.SyW>0)? mat.SyW : mat.Sy;
 
 function analyse(){
@@ -124,7 +127,10 @@ function ui(){
    ${FS.num('ch-mainX','Main hoop x',p.mainX,5)}${FS.num('ch-mainTopZ','Main hoop top height',p.mainTopZ,5)}
    ${FS.num('ch-sisZ','Upper side impact height',p.sisZ,5)}${FS.num('ch-cockpitW','Cockpit width',p.cockpitW,5)}${FS.num('ch-rearW','Rear frame width',p.rearW,5)}${FS.num('ch-floorZ','Floor rail height',p.floorZ,5)}
    <p class="note" id="ch-customNote"></p>
-   <h3>Tube sizes by group</h3><div id="ch-groups" style="display:grid;gap:8px"></div>
+   <h3>Tube sizes by group</h3>
+   <div class="row wide"><label for="ch-allmat">Material for the whole frame</label><select id="ch-allmat"><option value="">Mixed, set per group below</option>${FS.matOptions('__none')}</select></div>
+   <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input id="ch-keepown" type="checkbox"> Keep tubes that have their own material</label>
+   <div id="ch-groups" style="display:grid;gap:8px"></div>
    <h3>Load cases (g)</h3><div id="ch-cases" class="scroll"></div>
    ${FS.num('ch-pt','Powertrain mass in rear bay (kg)',st.ptMass,1)}
    ${FS.num('ch-sf','Target safety factor on welded yield',st.targetSF,0.1)}
@@ -143,20 +149,27 @@ function ui(){
    <div id="ch-sel"></div>
   </div></div>
   <div class="cols"><div class="card"><h3>Where to make it lighter</h3><div id="ch-light"></div></div><div class="card"><h3>Rules and geometry checks</h3><div id="ch-rules"></div></div></div>
-  <div class="card" style="margin-top:18px"><h3>Most loaded tubes</h3><div class="scroll" id="ch-top"></div></div>`;
+  <div class="card" style="margin-top:18px"><h3>Most loaded tubes</h3><div class="scroll" id="ch-top"></div></div>
+  <div class="card" style="margin-top:18px"><h3>Every tube: size and material</h3><div id="ch-list"></div></div>`;
   for(const k of Object.keys(p)){const e=document.getElementById('ch-'+k);if(e)e.addEventListener('change',()=>{p[k]=parseFloat(e.value)||0;run()})}
   document.getElementById('ch-pt').onchange=e=>{st.ptMass=parseFloat(e.target.value)||0;run()};
   document.getElementById('ch-sf').onchange=e=>{st.targetSF=Math.max(1,parseFloat(e.target.value)||2);run()};
   const gh=document.getElementById('ch-groups');
   gh.innerHTML=groups.map(g=>{const s=st.groupSec[g];return `<div style="border-left:4px solid ${FS.GROUP_COLORS[g]};padding-left:8px"><div style="font-size:14px;font-weight:600">${FS.RULE_MIN[g].label}</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:6px"><input aria-label="${g} outside diameter mm" data-g="${g}" data-k="D" type="number" step="0.01" value="${s.D}"><input aria-label="${g} wall mm" data-g="${g}" data-k="t" type="number" step="0.01" value="${s.t}"><select aria-label="${g} material" data-g="${g}" data-k="mat">${FS.matOptions(s.mat)}</select></div></div>`}).join('')+'<p class="note">Outside diameter, wall (mm), material. Click a tube in the 3D view to override just that tube.</p>';
-  gh.addEventListener('change',e=>{const g=e.target.dataset.g,k=e.target.dataset.k;if(!g)return;st.groupSec[g][k]=k==='mat'?e.target.value:parseFloat(e.target.value);run()});
+    <div style="display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:6px"><input aria-label="${g} outside diameter mm" data-g="${g}" data-k="D" type="number" step="0.01" value="${s.D}"><input aria-label="${g} wall mm" data-g="${g}" data-k="t" type="number" step="0.01" value="${s.t}"><select aria-label="${g} material" data-g="${g}" data-k="mat">${FS.matOptions(s.mat)}</select></div></div>`}).join('')+'<p class="note">Outside diameter, wall (mm), material. Tubes without their own setting follow their group. Set a single tube by clicking it in the 3D view or in the tube list below.</p>';
+  gh.addEventListener('change',e=>{const g=e.target.dataset.g,k=e.target.dataset.k;if(!g)return;st.groupSec[g][k]=k==='mat'?e.target.value:parseFloat(e.target.value);syncAll();run()});
+  const syncAll=()=>{const ms=[...new Set(groups.map(g=>st.groupSec[g].mat))];document.getElementById('ch-allmat').value=ms.length===1?ms[0]:''};
+  document.getElementById('ch-allmat').onchange=e=>{const v=e.target.value;if(!v)return;const keep=document.getElementById('ch-keepown').checked;
+    for(const g of groups)st.groupSec[g].mat=v; gh.querySelectorAll('select[data-k=mat]').forEach(x=>x.value=v);
+    if(!keep)for(const k of Object.keys(st.overrides)){delete st.overrides[k].mat;if(!Object.keys(st.overrides[k]).length)delete st.overrides[k]}
+    run()};
+  syncAll(); migrate(frame());
   renderCases();
   vw=FS.viewer(document.getElementById('ch-stage'));
   if(vw){document.getElementById('ch-stage').append(FS.viewButtons(vw));
     const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let down=null;
     vw.renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
-    vw.renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;const r=vw.renderer.domElement.getBoundingClientRect();mouse.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mouse,vw.camera);const h=ray.intersectObjects(meshes)[0];st.selected=h?h.object.userData.i:-1;draw();selPanel()});}
+    vw.renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;const r=vw.renderer.domElement.getBoundingClientRect();mouse.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mouse,vw.camera);const h=ray.intersectObjects(meshes)[0];st.selected=h?h.object.userData.i:-1;draw();selPanel();tubeList()});}
   document.getElementById('ch-color').onchange=e=>{st.color=e.target.value;document.getElementById('ch-legendNote').textContent=st.color==='case'?'Stress ÷ welded yield, selected case':st.color==='group'?'Colours show tube groups':st.color==='rules'?'Green meets Table 2, amber alternative material, red fails':'Stress ÷ welded yield, worst load case';draw()};
   document.getElementById('ch-def').onchange=e=>{st.defScale=+e.target.value;draw()};
   document.getElementById('ch-case').onchange=e=>{st.caseView=e.target.value;draw()};
@@ -204,10 +217,10 @@ function run(first){
   document.getElementById('ch-light').innerHTML=`<p>Sizing every tube to the lightest standard size that keeps a safety factor of ${st.targetSF} in these load cases, buckling included, and never below the rules minimum for its group, saves about <b>${FS.fmt(tot,2)} kg</b>.</p>
    ${ups.length?`<p class="msg">${ups.length} tube(s) need a bigger section to reach the target. They are listed in the table below as "needs bigger tube".</p>`:''}
    <div class="scroll"><table class="stack"><thead><tr><th>Tube</th><th>Group</th><th>Now</th><th>Suggested</th><th class="n">Saves</th></tr></thead><tbody>${bySave.slice(0,12).map(x=>`<tr><td>#${x.i}</td><td>${FS.RULE_MIN[x.g].label}</td><td>${x.cur}</td><td>${x.sug}</td><td class="n">${FS.fmt(x.save*1000,0)} g</td></tr>`).join('')||'<tr><td colspan="5">No savings found at this safety factor.</td></tr>'}</tbody></table></div>
-   <p style="margin-top:10px"><button class="btn primary" id="ch-apply" type="button">Apply suggestions as tube overrides</button> <button class="btn" id="ch-clear" type="button">Clear overrides</button></p>
+   <p style="margin-top:10px"><button class="btn primary" id="ch-apply" type="button">Apply suggested sizes</button> <button class="btn" id="ch-clear" type="button">Reset tube sizes to group</button></p>
    <p class="note">Forces redistribute after resizing, so apply, check the new result and repeat. The load cases here cover driving loads only; the SES still has to prove impact, roll-over and harness loads, so rules-minimum tubes stay at the minimum.</p>`;
-  document.getElementById('ch-apply').onclick=()=>{sg.filter(x=>x.best).forEach(x=>st.overrides[x.i]={D:x.best.D,t:x.best.t,mat:x.matId});run()};
-  document.getElementById('ch-clear').onclick=()=>{st.overrides={};run()};
+  document.getElementById('ch-apply').onclick=()=>{sg.filter(x=>x.best).forEach(x=>setOver(x.i,{D:x.best.D,t:x.best.t}));run()};
+  document.getElementById('ch-clear').onclick=()=>{for(const k of Object.keys(st.overrides)){delete st.overrides[k].D;delete st.overrides[k].t;if(!Object.keys(st.overrides[k]).length)delete st.overrides[k]}run()};
   const failR=rules.map((r,i)=>({...r,i})).filter(r=>!r.ok); const groupFails={};failR.forEach(r=>{groupFails[last.mem[r.i].g]=r.txt});
   document.getElementById('ch-rules').innerHTML=`<ul class="checks">${geo.map(c=>`<li><span class="tag ${c.ok?'ok':'bad'}">${c.ok?'Pass':'Fail'}</span><span>${c.t}</span></li>`).join('')}
    ${Object.keys(groupFails).length?Object.entries(groupFails).map(([g,t])=>`<li><span class="tag bad">Fail</span><span>${FS.RULE_MIN[g].label}: ${FS.esc(t)}</span></li>`).join(''):'<li><span class="tag ok">Pass</span><span>All primary-structure tubes meet the Table 2 minimums for their group.</span></li>'}
@@ -215,16 +228,25 @@ function run(first){
    <li><span class="tag warn">Note</span><span>Sprung mass ${FS.fmt(M,0)} kg with CG ${FS.fmt(xs,0)} mm behind the front axle at ${FS.fmt(zs,0)} mm height in this load model.</span></li></ul>`;
   const order=env.map((e,i)=>({...e,i})).sort((a,b)=>b.u-a.u).slice(0,10);
   document.getElementById('ch-top').innerHTML=`<table class="stack"><thead><tr><th>Tube</th><th>Group</th><th>Section</th><th class="n">Stress</th><th class="n">Safety factor</th><th>Worst case</th><th class="n">Axial</th></tr></thead><tbody>${order.map(e=>{const m=last.mem[e.i];return `<tr><td>#${e.i}</td><td>${FS.RULE_MIN[m.g].label}</td><td>${m.sec.D}×${m.sec.t} ${FS.esc(m.mat.name.split(' (')[0])}</td><td class="n">${FS.fmt(e.vm,0)} MPa</td><td class="n"><span class="tag ${e.sf>=st.targetSF?'ok':e.sf>=1?'warn':'bad'}">${FS.fmt(e.sf,2)}</span></td><td>${FS.esc(e.which)}</td><td class="n">${FS.fmt(e.N/1000,2)} kN</td></tr>`}).join('')}</tbody></table>`;
-  selPanel();
+  selPanel(); tubeList();
 }
 function selPanel(){const h=document.getElementById('ch-sel');const i=st.selected;if(i<0||!last||!last.mem[i]){h.innerHTML='<p class="note">Click a tube in the 3D view to see its forces and change its size.</p>';return}
   const m=last.mem[i],e=last.env[i],s=m.sec;const n1=last.fr.nodes[m.n1],n2=last.fr.nodes[m.n2];
   h.innerHTML=`<div class="card"><h3>Tube #${i}: ${FS.RULE_MIN[m.g].label}</h3><p class="note">${FS.esc(n1.id||m.n1)} to ${FS.esc(n2.id||m.n2)}, ${FS.fmt(e.L,0)} mm long${s.over?', overridden':''}. Rules: ${FS.esc(last.rules[i].txt)}</p>
   <div class="scroll"><table><thead><tr><th>Case</th><th class="n">Axial</th><th class="n">Bending</th><th class="n">Torsion</th><th class="n">Stress</th></tr></thead><tbody>${last.cases.map(c=>{const r=c.sol?.res[i];return r?`<tr><td>${FS.esc(c.name)}</td><td class="n">${FS.fmt(r.N,0)} N</td><td class="n">${FS.fmt(r.M/1000,1)} Nm</td><td class="n">${FS.fmt(r.T/1000,1)} Nm</td><td class="n">${FS.fmt(r.vm,0)} MPa</td></tr>`:''}).join('')}</tbody></table></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr 1.6fr auto;gap:6px;margin-top:8px;align-items:end"><div><label for="ch-oD">OD mm</label><input id="ch-oD" type="number" step="0.01" value="${s.D}"></div><div><label for="ch-ot">Wall mm</label><input id="ch-ot" type="number" step="0.01" value="${s.t}"></div><div><label for="ch-om">Material</label><select id="ch-om">${FS.matOptions(s.matId)}</select></div><button class="btn small" id="ch-oset" type="button">Set</button></div>
-  ${s.over?'<button class="btn small" id="ch-ounset" type="button" style="margin-top:6px">Use group size</button>':''}</div>`;
-  document.getElementById('ch-oset').onclick=()=>{st.overrides[i]={D:+document.getElementById('ch-oD').value,t:+document.getElementById('ch-ot').value,mat:document.getElementById('ch-om').value};run()};
+  <div style="display:grid;grid-template-columns:1fr 1fr 1.8fr auto;gap:6px;margin-top:8px;align-items:end"><div><label for="ch-oD">OD mm</label><input id="ch-oD" type="number" step="0.01" value="${s.D}"></div><div><label for="ch-ot">Wall mm</label><input id="ch-ot" type="number" step="0.01" value="${s.t}"></div><div><label for="ch-om">Material</label><select id="ch-om">${matSel(m.g,s.ownMat?s.matId:'')}</select></div><button class="btn small" id="ch-oset" type="button">Set</button></div>
+  ${s.over?'<button class="btn small" id="ch-ounset" type="button" style="margin-top:6px">Use group size and material</button>':''}</div>`;
+  document.getElementById('ch-oset').onclick=()=>{const g=st.groupSec[m.g];const D=+document.getElementById('ch-oD').value,t=+document.getElementById('ch-ot').value;setOver(i,{D:D===g.D&&t===g.t?undefined:D,t:D===g.D&&t===g.t?undefined:t,mat:document.getElementById('ch-om').value||undefined});run()};
   const u=document.getElementById('ch-ounset');if(u)u.onclick=()=>{delete st.overrides[i];run()};
+}
+function matSel(g,sel){const gm=FS.mat(st.groupSec[g]?.mat);return `<option value="" ${sel?'':'selected'}>Same as group (${FS.esc(gm.name)})</option>`+FS.matOptions(sel||'__none')}
+function tubeList(){const h=document.getElementById('ch-list');if(!h||!last)return;const {mem,env,fr}=last;
+  const rows=mem.map((m,i)=>{const s=m.sec,e=env[i];const mass=s.A*e.L*1e-9*m.mat.rho;return `<tr ${i===st.selected?'style="background:var(--panel)"':''}><td><button class="btn small" data-pick="${i}" type="button" aria-label="Show tube ${i}">#${i}</button></td><td>${FS.RULE_MIN[m.g].label}</td><td style="white-space:nowrap">${FS.esc(fr.nodes[m.n1].id||m.n1)} – ${FS.esc(fr.nodes[m.n2].id||m.n2)}</td><td><input aria-label="Tube ${i} OD" data-i="${i}" data-k="D" type="number" step="0.01" value="${s.D}" style="width:76px;min-height:32px;padding:3px 5px${s.ownSize?';border-color:var(--red)':''}"></td><td><input aria-label="Tube ${i} wall" data-i="${i}" data-k="t" type="number" step="0.01" value="${s.t}" style="width:70px;min-height:32px;padding:3px 5px${s.ownSize?';border-color:var(--red)':''}"></td><td><select aria-label="Tube ${i} material" data-i="${i}" data-k="mat" style="min-width:190px;min-height:32px;padding:3px 5px${s.ownMat?';border-color:var(--red)':''}">${matSel(m.g,s.ownMat?s.matId:'')}</select></td><td class="n">${FS.fmt(mass*1000,0)} g</td><td class="n"><span class="tag ${e.sf>=st.targetSF?'ok':e.sf>=1?'warn':'bad'}">${FS.fmt(e.sf,2)}</span></td></tr>`}).join('');
+  const own=Object.values(st.overrides).filter(o=>o.mat).length, sized=Object.values(st.overrides).filter(o=>o.D!=null).length;
+  h.innerHTML=`<p class="note">${own} tube(s) have their own material and ${sized} their own size (red outline). Every other tube follows its group, so changing a group or the all-tubes material updates it.</p><div class="scroll" style="max-height:520px;overflow-y:auto"><table class="stack"><thead><tr><th>Tube</th><th>Group</th><th>Nodes</th><th>OD mm</th><th>Wall mm</th><th>Material</th><th class="n">Mass</th><th class="n">Safety factor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  h.onchange=e=>{const i=e.target.dataset.i;if(i===undefined)return;const k=e.target.dataset.k;const m=mem[i];
+    if(k==='mat')setOver(i,{mat:e.target.value||undefined});else{const g=st.groupSec[m.g];const cur=secOf(m,i);const D=k==='D'?+e.target.value:cur.D,t=k==='t'?+e.target.value:cur.t;setOver(i,D===g.D&&t===g.t?{D:undefined,t:undefined}:{D,t})}run()};
+  h.onclick=e=>{const p=e.target.dataset.pick;if(p!==undefined){st.selected=+p;draw();selPanel();tubeList();document.getElementById('ch-stage').scrollIntoView({behavior:'smooth',block:'center'})}};
 }
 FS.on('vehicle',()=>{if(last)run()});
 FS.on('susp',()=>{if(last)run()});
