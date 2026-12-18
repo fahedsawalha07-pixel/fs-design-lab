@@ -88,7 +88,10 @@ void main_setup() { // FS Design Lab car run; required extensions in defines.hpp
 	const float3 off = float3(up*car_len*s-car_xmin*s, 0.5f*(float)lbm_N.y, 1.0f);
 	Mesh* body = read_stl(dir+body_stl, s, float3x3(1.0f), off);
 	lbm.voxelize_mesh_on_device(body, TYPE_S|TYPE_X);
-	const float wheel_omega_sign = 1.0f; // ground moves +x relative to the car, so tyres roll with positive rotation about +y
+	// The ground moves +x (with the air), so the contact patch must move +x too. FluidX3D sets a wall cell to
+	// u = cross(centre-p, omega), which at the contact patch (p = centre-r*z) is -omega_y*r in x: omega_y must be negative.
+	// With +1 the tyres spun backwards, the patch slid at twice road speed and the run went NaN behind the rear tyres.
+	const float wheel_omega_sign = -1.0f;
 	if(front_stl!="") {
 		Mesh* w = read_stl(dir+front_stl, s, float3x3(1.0f), off); w->set_center(w->get_bounding_box_center());
 		const float r = 0.5f*(w->pmax.z-w->pmin.z);
