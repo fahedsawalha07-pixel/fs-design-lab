@@ -122,7 +122,11 @@ class Runs{
       const last=rows[rows.length-1];progress(0.05+0.9*Math.min(1,last[0]/T),'Running FluidX3D on the GPU',{live:{t:last[0],drag:last[1],lift:last[3]}})}catch(e){}},2000);
     let r;try{r=await run(exe,[],{cwd:job.dir,env:{FSLAB_JOB:path.join(job.dir,'job.ini')},signal:job.ac.signal,onLine:l=>{if(/FSLAB|Error|Warning|Device|VRAM/i.test(l))log(l.replace(/\x1b\[[0-9;]*m/g,'').replace(/^\|\s*|\s*\|$/g,''))}})}finally{clearInterval(timer)}
     if(!fs.existsSync(path.join(job.dir,'done.txt')))throw new Error('FluidX3D stopped before the end.\n'+(r?r.tail.replace(/\x1b\[[0-9;]*m/g,'').split('\n').slice(-6).join('\n'):''));
-    const rows=fs.readFileSync(csv,'utf8').trim().split('\n').slice(1).map(l=>l.split(',').map(Number)).filter(r=>r.length>=5&&r.every(Number.isFinite));
+    const all=fs.readFileSync(csv,'utf8').trim().split('\n').slice(1).map(l=>l.split(',').map(Number)).filter(r=>r.length>=5);
+    const bad=all.find(r=>!r.every(Number.isFinite));
+    if(bad)throw new Error(`The simulation went unstable at t = ${Number.isFinite(bad[0])?bad[0].toFixed(3):'n/a'} s (forces became NaN), so there are no results. `+
+      (full.front||full.rear?'Check the wheel files are the tyres and rims only.':'The tyres in the body touch the moving ground without spinning. Load the body without tyres and pick separate front and rear wheel files so they rotate.'));
+    const rows=all;
     if(!rows.length)throw new Error('FluidX3D wrote no valid force samples to forces.csv.');
     let tail=rows.filter(r=>r[0]>=0.6*T);
     if(!tail.length)tail=rows.slice(Math.floor(rows.length*0.7));
