@@ -41,7 +41,7 @@ function frameDeck(model){
     L.push(`** case ${ci+1}: ${String(c.name).replace(/[\r\n]/g,' ')}`,'*STEP','*STATIC','*BOUNDARY, OP=NEW');
     for(const [n,dofs] of c.fixed)for(const d of dofs)L.push(`${n+1},${d},${d},0.`);
     L.push('*CLOAD, OP=NEW');
-    for(const [n,fx,fy,fz] of c.loads){if(fx)L.push(`${n+1},1,${f6(fx)}`);if(fy)L.push(`${n+1},2,${f6(fy)}`);if(fz)L.push(`${n+1},3,${f6(fz)}`)}
+    for(const [n,fx,fy,fz,mx,my,mz] of c.loads){if(fx)L.push(`${n+1},1,${f6(fx)}`);if(fy)L.push(`${n+1},2,${f6(fy)}`);if(fz)L.push(`${n+1},3,${f6(fz)}`);if(mx)L.push(`${n+1},4,${f6(mx)}`);if(my)L.push(`${n+1},5,${f6(my)}`);if(mz)L.push(`${n+1},6,${f6(mz)}`)}
     L.push('*NODE PRINT, NSET=NALL','U','*EL PRINT, ELSET=EALL','S','*END STEP');
   });
   // EALL set must come before use
