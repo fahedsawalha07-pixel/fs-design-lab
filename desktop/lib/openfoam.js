@@ -207,10 +207,11 @@ function results(dir,job){
   const ff=findPP(dir,'forces1','force.dat'),mf=findPP(dir,'forces1','moment.dat');
   if(!ff)throw new Error('No force output found; the solver probably stopped early. See log.simpleFoam in the run folder.');
   const F=readTable(ff),M=mf?readTable(mf):null;
+  if(!F.rows.length)throw new Error('OpenFOAM force.dat has no valid force rows; the solver stopped before recording forces.');
   const col=(T,name,fallback)=>{const i=T.head?T.head.indexOf(name):-1;return i>=0?i:fallback};
   const ix=col(F,'total_x',1),iz=col(F,'total_z',3),iy=col(F,'total_y',2);
   const n0=Math.floor(F.rows.length*0.7);const tail=F.rows.slice(n0);
-  const avg=i=>tail.reduce((s,r)=>s+r[i],0)/Math.max(1,tail.length);
+  const avg=i=>tail.reduce((s,r)=>s+r[i],0)/tail.length;
   const k=job.half?2:1;
   const drag=avg(ix)*k,lift=avg(iz)*k,side=job.half?0:avg(iy);
   let my=null;if(M&&M.rows.length){const im=col(M,'total_y',2);const mt=M.rows.slice(Math.floor(M.rows.length*0.7));my=mt.reduce((s,r)=>s+r[im],0)/mt.length*k}

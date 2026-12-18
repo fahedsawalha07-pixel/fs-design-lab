@@ -98,9 +98,13 @@ class Runs{
     if(!srcs.body)throw new Error('Pick the car body model first.');
     // reading, rotating and measuring big STLs (the test car body is 87 MB) happens in a worker so the window never locks
     const {full,fb,area}=await this.worker(job,'aero',{srcs,units:p.units||'mm',fwd:p.fwd||'-x',up:p.up||'+z',halfModel:!!p.halfModel});
-    log(`Car: length ${(fb.max[0]-fb.min[0]).toFixed(3)} m, width ${(fb.max[1]-fb.min[1]).toFixed(3)} m, height ${(fb.max[2]).toFixed(3)} m, frontal area ${area?area.toFixed(3)+' m²':'n/a'}`);
-    if(fb.max[0]-fb.min[0]>8||fb.max[0]-fb.min[0]<0.5)log('Warning: the car length looks wrong. Check the units setting.');
-    const job0={speed:+p.speed||16.7,rho:+p.rho||1.15,nu:+p.nu||1.6e-5,wheelbase:+p.wheelbase||1.55,refArea:area,frontAxleX:fb.min[0]+(+p.noseToFrontAxle||0.6)};
+    const carLen=fb.max[0]-fb.min[0];
+    log(`Car: length ${carLen.toFixed(3)} m, width ${(fb.max[1]-fb.min[1]).toFixed(3)} m, height ${(fb.max[2]).toFixed(3)} m, frontal area ${area?area.toFixed(3)+' m²':'n/a'}`);
+    if(carLen>8||carLen<0.5)throw new Error(`Car length is ${carLen.toFixed(3)} m (expected 0.5–8.0 m). Check the STL units setting.`);
+    const spd=+p.speed, airRho=+p.rho;
+    if(!(spd>0&&Number.isFinite(spd)))throw new Error('Air speed must be greater than 0.');
+    if(!(airRho>0&&Number.isFinite(airRho)))throw new Error('Air density must be greater than 0.');
+    const job0={speed:spd,rho:airRho,nu:+p.nu||1.6e-5,wheelbase:+p.wheelbase||1.55,refArea:area,frontAxleX:fb.min[0]+(+p.noseToFrontAxle||0.6)};
     if(p.solver==='fluidx3d')return this.fluidx3d(job,p,full,fb,job0,log,progress);
     if(p.solver==='openfoam')return this.openfoam(job,p,full,fb,job0,log,progress);
     throw new Error('Unknown solver')}
@@ -119,7 +123,10 @@ class Runs{
     let r;try{r=await run(exe,[],{cwd:job.dir,env:{FSLAB_JOB:path.join(job.dir,'job.ini')},signal:job.ac.signal,onLine:l=>{if(/FSLAB|Error|Warning|Device|VRAM/i.test(l))log(l.replace(/\x1b\[[0-9;]*m/g,'').replace(/^\|\s*|\s*\|$/g,''))}})}finally{clearInterval(timer)}
     if(!fs.existsSync(path.join(job.dir,'done.txt')))throw new Error('FluidX3D stopped before the end.\n'+(r?r.tail.replace(/\x1b\[[0-9;]*m/g,'').split('\n').slice(-6).join('\n'):''));
     const rows=fs.readFileSync(csv,'utf8').trim().split('\n').slice(1).map(l=>l.split(',').map(Number)).filter(r=>r.length>=5&&r.every(Number.isFinite));
-    const tail=rows.filter(r=>r[0]>=0.6*T);const avg=i=>tail.reduce((s,r)=>s+r[i],0)/Math.max(1,tail.length);
+    if(!rows.length)throw new Error('FluidX3D wrote no valid force samples to forces.csv.');
+    let tail=rows.filter(r=>r[0]>=0.6*T);
+    if(!tail.length)tail=rows.slice(Math.floor(rows.length*0.7));
+    const avg=i=>tail.reduce((s,r)=>s+r[i],0)/tail.length;
     const dv=tail.map(r=>r[1]);const drag=avg(1);
     const res=OF.summarise({drag,lift:avg(3),side:avg(2),my:avg(4),hist:rows.filter((r,i)=>i%Math.max(1,Math.floor(rows.length/300))===0).map(r=>[r[0],r[1],r[3]]),spread:dv.length?(Math.max(...dv)-Math.min(...dv))/Math.max(1e-9,Math.abs(drag)):null},j);
     const frames={};const fd=path.join(job.dir,'frames');if(fs.existsSync(fd))for(const v of fs.readdirSync(fd)){const imgs=fs.readdirSync(path.join(fd,v)).filter(f=>f.endsWith('.png')).sort();if(imgs.length)frames[v]=path.join(fd,v,imgs[imgs.length-1])}
@@ -127,7 +134,11 @@ class Runs{
 
   async openfoam(job,p,full,fb,j,log,progress){
     const bounds=p.symmetry?{min:[fb.min[0],0,fb.min[2]],max:fb.max}:fb;
-    const body=Float32Array.from([...full.body,...(full.front||[]),...(full.rear||[])]);
+    // Typed-array concatenation avoids V8 stack overflow / OOM on large STLs
+    const parts=[full.body,full.front,full.rear].filter(Boolean);
+    const totalLen=parts.reduce((s,a)=>s+a.length,0);
+    const body=new Float32Array(totalLen); let off=0;
+    for(const a of parts){body.set(a,off);off+=a.length}
     const cores=Math.max(1,Math.min(+p.cores||os.cpus().length-1,os.cpus().length));
     const cdir=path.join(job.dir,'case');fs.mkdirSync(cdir,{recursive:true});
     const cfg={bounds,speed:j.speed,rho:j.rho,nu:j.nu,half:!!p.symmetry,quality:p.quality||'coarse',cores,frontAxleX:j.frontAxleX,wheelbase:j.wheelbase,refArea:j.refArea,iters:p.iters};
@@ -146,7 +157,11 @@ class Runs{
       r=await run('wsl.exe',['-e','bash','-lc',script],{onLine,signal:job.ac.signal});
     } else {
       const docker=require('./proc').which('docker');if(!docker)throw new Error('Docker is not installed. Install Docker Desktop or use WSL.');
-      r=await run(docker,['run','--rm','--name','fslab-'+path.basename(job.dir),'-v',`${cdir}:/case`,OPENFOAM_IMAGE,'bash','-lc','cd /case && ./Allrun'],{onLine,signal:job.ac.signal});
+      const cname='fslab-'+path.basename(job.dir);
+      const stopContainer=()=>{try{require('child_process').spawn(docker,['stop',cname],{windowsHide:true})}catch(_){}};
+      job.ac.signal.addEventListener('abort',stopContainer,{once:true});
+      try{r=await run(docker,['run','--rm','--name',cname,'-v',`${cdir}:/case`,OPENFOAM_IMAGE,'bash','-lc','cd /case && ./Allrun'],{onLine,signal:job.ac.signal})}
+      finally{job.ac.signal.removeEventListener('abort',stopContainer)}
     }
     if(r.code!==0){const tail=(()=>{try{return fs.readFileSync(path.join(cdir,'log.simpleFoam'),'utf8').split('\n').slice(-12).join('\n')}catch(e){return r.tail.split('\n').slice(-12).join('\n')}})();throw new Error('OpenFOAM failed:\n'+tail)}
     const res=OF.results(cdir,cfg);let cells=null;try{cells=+(/cells:\s+(\d+)/.exec(fs.readFileSync(path.join(cdir,'log.checkMesh'),'utf8'))||[])[1]||null}catch(e){}

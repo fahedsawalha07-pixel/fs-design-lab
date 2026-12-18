@@ -1,11 +1,11 @@
 // Shared data: materials, tube catalogue, rule constants. Units: E,G in GPa; strengths in MPa; density kg/m3.
 window.FS = window.FS || {};
 FS.MATERIALS = [
-  {id:'ses-steel', name:'Rules baseline steel (SES values)', cat:'Steel', E:200, nu:0.29, rho:7850, Sy:305, Su:365, SyW:180, SuW:300, k:50, cte:12, Tmax:400, cost:1, weld:true,
+  {id:'ses-steel', name:'Rules baseline steel (SES values)', cat:'Steel', baselineSteel:true, E:200, nu:0.29, rho:7850, Sy:305, Su:365, SyW:180, SuW:300, k:50, cte:12, Tmax:400, cost:1, weld:true,
    note:'Values the SES must use for unalloyed carbon steel tubing (T 3.2.4). Welded values apply at joints.'},
-  {id:'s355', name:'Structural steel S355 / E355', cat:'Steel', E:210, nu:0.29, rho:7850, Sy:355, Su:490, SyW:250, SuW:400, k:50, cte:12, Tmax:400, cost:1, weld:true,
+  {id:'s355', name:'Structural steel S355 / E355', cat:'Steel', baselineSteel:true, E:210, nu:0.29, rho:7850, Sy:355, Su:490, SyW:250, SuW:400, k:50, cte:12, Tmax:400, cost:1, weld:true,
    note:'Unalloyed if C, Mn and other elements are within T 3.2.2, otherwise treated as an alternative material.'},
-  {id:'4130', name:'AISI 4130 chromoly (normalised)', cat:'Steel', E:205, nu:0.29, rho:7850, Sy:435, Su:670, SyW:300, SuW:450, k:43, cte:12, Tmax:450, cost:2, weld:true,
+  {id:'4130', name:'AISI 4130 chromoly (normalised)', cat:'Steel', baselineSteel:false, E:205, nu:0.29, rho:7850, Sy:435, Su:670, SyW:300, SuW:450, k:43, cte:12, Tmax:450, cost:2, weld:true,
    note:'Alloyed steel, so an alternative material under T 3.2.2: needs extra documentation and testing (T 3.4).'},
   {id:'al6061', name:'Aluminium 6061-T6', cat:'Aluminium', E:68.9, nu:0.33, rho:2700, Sy:276, Su:310, SyW:110, SuW:165, k:167, cte:23.6, Tmax:150, cost:2, weld:true,
    note:'Welding drops the heat-affected zone to roughly O-temper strength unless the part is re-heat-treated.'},
@@ -53,13 +53,82 @@ FS.GROUP_COLORS = {mainHoop:'#d7261e',frontHoop:'#e86a1c',hoopBracing:'#c49a00',
 FS.tube = (D,t)=>{const d=D-2*t;const A=Math.PI/4*(D*D-d*d);const I=Math.PI/64*(D**4-d**4);return {D,t,A,I,J:2*I,Z:I/(D/2)}};
 FS.mat = id => FS.allMaterials().find(m=>m.id===id) || FS.MATERIALS[0];
 FS.allMaterials = ()=> FS.MATERIALS.concat(FS.customMaterials||[]);
-try{FS.customMaterials = JSON.parse(localStorage.getItem('fs.customMaterials')||'[]')}catch(e){FS.customMaterials=[]}
+FS.DESIGN_KEYS = ['fs.vehicle','fs.chassis','fs.susp','fs.pack','fs.aero'];
+FS.clone = o => JSON.parse(JSON.stringify(o));
+FS.safeHex = (c, fallback='#6c7380') => /^#[0-9a-fA-F]{3,8}$/.test(String(c||'')) ? String(c) : fallback;
+FS.clampNum = (v, min, max, fallback) => {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  if(!Number.isFinite(n)) return fallback;
+  if(min != null && n < min) return min;
+  if(max != null && n > max) return max;
+  return n;
+};
+// Validate a numeric input element: restores fallback and marks inline error if invalid.
+FS.readNumber = (el, {min=-Infinity, max=Infinity, integer=false, fallback=0, label=''}={}) => {
+  const raw = String(el.value ?? '').trim();
+  let v = raw === '' ? NaN : Number(raw);
+  let err = '';
+  if(!Number.isFinite(v)) err = 'Enter a valid number';
+  else if(integer && !Number.isInteger(v)) err = 'Must be a whole number';
+  else if(v < min) err = `Must be ≥ ${min}`;
+  else if(v > max) err = `Must be ≤ ${max}`;
+  if(err){
+    el.setAttribute('aria-invalid','true');
+    el.title = (label ? label + ': ' : '') + err;
+    el.value = String(fallback);
+    return {ok:false, value:fallback, err};
+  }
+  el.removeAttribute('aria-invalid');
+  el.title = '';
+  return {ok:true, value:v, err:''};
+};
+
+FS.sanitizeCustomMaterial = (m)=>{
+  if(!m||typeof m!=='object') return null;
+  const E=Number(m.E), rho=Number(m.rho), Sy=Number(m.Sy);
+  if(!(Number.isFinite(E)&&E>0&&E<=2000&&Number.isFinite(rho)&&rho>0&&rho<=30000&&Number.isFinite(Sy)&&Sy>0&&Sy<=10000)) return null;
+  const SyW=FS.clampNum(m.SyW,0,10000,0);
+  const Tmax=FS.clampNum(m.Tmax,-200,3000,100);
+  return {
+    id:String(m.id||'c'+Math.random().toString(36).slice(2,8)).slice(0,64),
+    custom:true,
+    baselineSteel:false,
+    name:String(m.name||'Custom material').slice(0,80),
+    cat:['Steel','Aluminium','Other metals','Composite','Plastic'].includes(m.cat)?m.cat:'Other metals',
+    E, nu:FS.clampNum(m.nu,0,0.49,0.3), rho, Sy, Su:FS.clampNum(m.Su,0.1,12000,Sy),
+    SyW, SuW:FS.clampNum(m.SuW,0,12000,SyW), Tmax, weld:SyW>0,
+    note:String(m.note||'Custom').slice(0,240),
+  };
+};
+try{
+  const rawM=JSON.parse(localStorage.getItem('fs.customMaterials')||'[]');
+  FS.customMaterials=Array.isArray(rawM)?rawM.map(FS.sanitizeCustomMaterial).filter(Boolean):[];
+}catch(e){FS.customMaterials=[]}
 FS.saveCustomMaterials = ()=>{try{localStorage.setItem('fs.customMaterials',JSON.stringify(FS.customMaterials))}catch(e){}};
 
 // Shared vehicle parameters (mm, kg, g)
-FS.vehicle = {type:'CV', massCar:210, massDriver:75, wheelbase:1550, trackF:1240, trackR:1210, cgH:330, frontPct:43,
-  tyreD:457, tyreW:205, mu:1.5, rollFront:50};
-try{Object.assign(FS.vehicle, JSON.parse(localStorage.getItem('fs.vehicle')||'{}'))}catch(e){}
+FS.defaultVehicle = ()=>({type:'CV', massCar:210, massDriver:75, wheelbase:1550, trackF:1240, trackR:1210, cgH:330, frontPct:43,
+  tyreD:457, tyreW:205, mu:1.5, rollFront:50});
+FS.sanitizeVehicle = (raw)=>{
+  const d = FS.defaultVehicle();
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    type: s.type === 'EV' ? 'EV' : 'CV',
+    massCar: FS.clampNum(s.massCar, 60, 600, d.massCar),
+    massDriver: FS.clampNum(s.massDriver, 30, 150, d.massDriver),
+    wheelbase: FS.clampNum(s.wheelbase, 1000, 3000, d.wheelbase),
+    trackF: FS.clampNum(s.trackF, 700, 2000, d.trackF),
+    trackR: FS.clampNum(s.trackR, 700, 2000, d.trackR),
+    cgH: FS.clampNum(s.cgH, 50, 1200, d.cgH),
+    frontPct: FS.clampNum(s.frontPct, 10, 90, d.frontPct),
+    tyreD: FS.clampNum(s.tyreD, 250, 800, d.tyreD),
+    tyreW: FS.clampNum(s.tyreW, 80, 400, d.tyreW),
+    mu: FS.clampNum(s.mu, 0.2, 3.5, d.mu),
+    rollFront: FS.clampNum(s.rollFront, 5, 95, d.rollFront),
+  };
+};
+FS.vehicle = FS.defaultVehicle();
+try{const sv=JSON.parse(localStorage.getItem('fs.vehicle')||'null');if(sv)Object.assign(FS.vehicle, FS.sanitizeVehicle(sv))}catch(e){}
 FS.saveVehicle = ()=>{try{localStorage.setItem('fs.vehicle',JSON.stringify(FS.vehicle))}catch(e){}};
 FS.esc = s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 FS.fmt = (v,d=0)=>Number.isFinite(v)?v.toLocaleString('en-GB',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';

@@ -7,6 +7,7 @@ const KEYS=[
   ['fs.susp','Suspension hardpoints and link tube sizes','نقاط تثبيت نظام التعليق وأقطار أذرعه'],
   ['fs.pack','Packaging parts list, positions and the driver template position','قائمة القطع ومواقعها في التغليف وموقع قالب السائق'],
   ['fs.aero','Wind tunnel settings and wing designs (not your uploaded model)','إعدادات النفق الهوائي وتصاميم الأجنحة (وليس النموذج الذي ترفعه)'],
+  ['fs.preset','Selected car baseline preset (FS27-Evo or Classic CV)','النموذج الأساسي المختار للسيارة (FS27-Evo أو Classic CV)'],
   ['fs.customMaterials','Materials you added to the library','المواد التي أضفتها إلى المكتبة'],
   ['fs.noticeSeen','That you closed the "work is saved in this browser" notice','أنك أغلقت تنبيه "يُحفظ عملك في هذا المتصفح"'],
 ];
@@ -59,12 +60,18 @@ function privacy(){const rows=KEYS.map(k=>`<tr><td><code>${k[0]}</code></td><td>
  document.getElementById('pdExport').onclick=()=>{const t=dump();try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'application/json'}));a.download='fs-design-lab-data.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);msg('Download started. If nothing downloaded (some embedded viewers block downloads), use "Copy as text".')}catch(e){msg('Downloads are blocked here; use "Copy as text".')}};
  document.getElementById('pdCopy').onclick=async()=>{const t=dump();const ta=document.getElementById('pdText');ta.hidden=false;ta.value=t;try{await navigator.clipboard.writeText(t);msg('Copied to the clipboard. It is also shown in the box below.')}catch(e){msg('Copy was blocked; select the text in the box below.')}};
  document.getElementById('pdFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>5e6){msg('That file is too large to be an export from this tool.');return}
-   try{const o=JSON.parse(await f.text());if(o.app!=='fs-design-lab'||typeof o.data!=='object'||!o.data)throw new Error('not an export from this tool');
-     let n=0;for(const k of Object.keys(o.data)){if(!DATA_KEYS.includes(k)||k==='fs.noticeSeen')continue;if(ls.set(k,JSON.stringify(o.data[k])))n++}
+   try{const o=JSON.parse(await f.text());if(o.app!=='fs-design-lab'||typeof o.data!=='object'||!o.data||Array.isArray(o.data))throw new Error('not an export from this tool');
+     const d=o.data;
+     if(d['fs.vehicle']&&typeof d['fs.vehicle']!=='object')throw new Error('invalid fs.vehicle section');
+     if(d['fs.pack']&&(typeof d['fs.pack']!=='object'||(d['fs.pack'].items&&!Array.isArray(d['fs.pack'].items))))throw new Error('invalid fs.pack section');
+     if(d['fs.customMaterials']&&!Array.isArray(d['fs.customMaterials']))throw new Error('invalid fs.customMaterials section');
+     for(const k of DATA_KEYS){if(k!=='fs.noticeSeen')ls.del(k)}
+     let n=0;for(const k of Object.keys(d)){if(!DATA_KEYS.includes(k)||k==='fs.noticeSeen')continue;if(ls.set(k,JSON.stringify(d[k])))n++}
+     if(!d['fs.preset']) ls.set('fs.preset',JSON.stringify({base:'classic-cv',v:1}));
      msg(`Imported ${n} item(s). Reloading…`);setTimeout(()=>location.reload(),600)}catch(err){msg('Could not import: '+err.message+'.')}};
  document.getElementById('pdDelete').onclick=()=>{document.getElementById('pdConfirm').hidden=false;document.getElementById('pdYes').focus()};
  document.getElementById('pdNo').onclick=()=>{document.getElementById('pdConfirm').hidden=true;document.getElementById('pdDelete').focus()};
- document.getElementById('pdYes').onclick=()=>{for(const k of DATA_KEYS)ls.del(k);msg('All saved data deleted. Reloading…');setTimeout(()=>{location.hash='#chassis';location.reload()},600)};
+ document.getElementById('pdYes').onclick=()=>{for(const k of DATA_KEYS)ls.del(k);ls.del('fs.desktopAero');ls.del('fs.flowHidden');msg('All saved data deleted. Reloading…');setTimeout(()=>{location.hash='#chassis';location.reload()},600)};
 }
 
 function licences(){const ofl=FS.esc(OFL_SHORT);document.getElementById('licencesApp').innerHTML=`<div class="card" style="max-width:90ch">
@@ -191,9 +198,6 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 `;
 
-// first-visit notice
-function notice(){if(ls.get('fs.noticeSeen'))return;const n=FS.el(`<div class="fid" role="region" aria-label="Saved work notice" style="background:var(--panel);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><span>Your work is saved only in this browser on this device. Nothing is sent anywhere. <a href="#privacy">Privacy</a></span><button class="btn small" type="button">OK</button></div>`);
-  n.querySelector('button').onclick=()=>{ls.set('fs.noticeSeen','1');n.remove()};document.querySelector('.fid').after(n)}
+// First-visit saved-work notice is now integrated cleanly into the slim top bar in index.html (handled in app.js).
 FS.initTerms=terms;FS.initPrivacy=privacy;FS.initLicences=licences;
-notice();
 })();

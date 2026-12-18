@@ -9,19 +9,22 @@ const V = {
 };
 FS.V = V;
 
-// Dense Gaussian elimination with partial pivoting. A is array of Float64Array rows (modified).
+// Dense Gaussian elimination with partial pivoting and relative singularity tolerance. A is array of Float64Array rows (modified).
 function solve(A,b){
-  const n=b.length;
+  const n=b.length; if(!n) return null;
+  let normA=0;
+  for(let i=0;i<n;i++){const ri=A[i];for(let j=0;j<n;j++){const v=Math.abs(ri[j]);if(!Number.isFinite(v))return null;if(v>normA)normA=v}}
+  const tol=Math.max(1e-12, normA*1e-12);
   for(let k=0;k<n;k++){
     let p=k,mx=Math.abs(A[k][k]);
     for(let i=k+1;i<n;i++){const v=Math.abs(A[i][k]);if(v>mx){mx=v;p=i}}
-    if(mx<1e-14) return null;
+    if(!Number.isFinite(mx)||mx<tol) return null;
     if(p!==k){const t=A[k];A[k]=A[p];A[p]=t;const tb=b[k];b[k]=b[p];b[p]=tb}
     const rk=A[k],piv=rk[k];
     for(let i=k+1;i<n;i++){const ri=A[i];const f=ri[k]/piv;if(f===0)continue;for(let j=k;j<n;j++)ri[j]-=f*rk[j];b[i]-=f*b[k]}
   }
   const x=new Float64Array(n);
-  for(let i=n-1;i>=0;i--){let s=b[i];const ri=A[i];for(let j=i+1;j<n;j++)s-=ri[j]*x[j];x[i]=s/ri[i]}
+  for(let i=n-1;i>=0;i--){let s=b[i];const ri=A[i];for(let j=i+1;j<n;j++)s-=ri[j]*x[j];const xi=s/ri[i];if(!Number.isFinite(xi))return null;x[i]=xi}
   return x;
 }
 FS.solve = solve;
@@ -85,15 +88,40 @@ FS.buildFrame = function(p, veh){
 
 // ---------- Frame solver ----------
 // model: {nodes:[{x}], members:[{n1,n2,sec:{A,Iy,Iz,J}, mat:{E,G}}]}, loads: Float64Array(6n), fixed: Set of dof indices
+FS.isConnected = function(model, fixed){
+  const nn=model&&model.nodes?model.nodes.length:0;
+  if(!nn||!model.members||!model.members.length) return false;
+  const adj=Array.from({length:nn},()=>[]);
+  const used=new Set();
+  for(const m of model.members){
+    if(m.n1<0||m.n1>=nn||m.n2<0||m.n2>=nn||m.n1===m.n2) return false;
+    adj[m.n1].push(m.n2); adj[m.n2].push(m.n1); used.add(m.n1); used.add(m.n2);
+  }
+  const seeds=[];
+  if(fixed&&fixed.size){for(const dof of fixed){const ni=Math.floor(dof/6);if(used.has(ni))seeds.push(ni)}}
+  else seeds.push(used.values().next().value);
+  if(!seeds.length) return false;
+  const vis=new Set(seeds); const q=[...seeds];
+  while(q.length){const u=q.pop();for(const v of adj[u])if(!vis.has(v)){vis.add(v);q.push(v)}}
+  for(const u of used) if(!vis.has(u)) return false;
+  return true;
+};
 FS.solveFrame = function(model, loads, fixed){
+  if(!model||!model.nodes||!model.nodes.length||!model.members||!model.members.length) return null;
+  if(!FS.isConnected(model, fixed)) return null;
   const nn=model.nodes.length, nd=6*nn;
   const K=Array.from({length:nd},()=>new Float64Array(nd));
   const elems=[];
+  const usedNodes=new Uint8Array(nn);
   for(const m of model.members){
-    const a=model.nodes[m.n1].x,b=model.nodes[m.n2].x; const d=V.sub(b,a); const L=V.len(d); const ex=V.mul(d,1/L);
+    const a=model.nodes[m.n1].x,b=model.nodes[m.n2].x; const d=V.sub(b,a); const L=V.len(d);
+    if(!(L>1e-6)) return null;
+    const ex=V.mul(d,1/L);
     let ref=Math.abs(ex[2])>0.95?[1,0,0]:[0,0,1]; const ey=V.norm(V.cross(ref,ex)); const ez=V.cross(ex,ey);
     const R=[ex,ey,ez];
     const {A,I,J}=m.sec; const E=m.mat.E*1e3, G=m.mat.E*1e3/(2*(1+m.mat.nu)); // N/mm2
+    if(!(A>0&&I>0&&J>0&&E>0&&G>0)) return null;
+    usedNodes[m.n1]=1; usedNodes[m.n2]=1;
     const k=localK(E,G,A,I,I,J,L);
     // T = blockdiag(R x4); Kg = T^T k T
     const T=new Float64Array(144); for(let blk=0;blk<4;blk++)for(let i=0;i<3;i++)for(let j=0;j<3;j++)T[(blk*3+i)*12+blk*3+j]=R[i][j];
@@ -104,9 +132,10 @@ FS.solveFrame = function(model, loads, fixed){
   }
   const b=Float64Array.from(loads);
   for(const f of fixed){for(let j=0;j<nd;j++){K[f][j]=0;K[j][f]=0}K[f][f]=1;b[f]=0}
-  // tiny rotational stiffness for nodes with only axial members (stability)
-  for(let i=0;i<nd;i++) if(K[i][i]===0){K[i][i]=1}
+  // Stabilize only completely unused isolated nodes so they do not make K singular
+  for(let i=0;i<nn;i++){if(!usedNodes[i]){for(let c=0;c<6;c++){const d=6*i+c;K[d][d]=1;b[d]=0}}}
   const u=solve(K,b); if(!u) return null;
+  let bad=false;
   const res=model.members.map((m,ei)=>{
     const e=elems[ei]; const ug=new Float64Array(12); for(let i=0;i<12;i++)ug[i]=u[e.dofs[i]];
     const ul=new Float64Array(12); for(let i=0;i<12;i++){let s=0;for(let j=0;j<12;j++)s+=e.T[i*12+j]*ug[j];ul[i]=s}
@@ -115,8 +144,11 @@ FS.solveFrame = function(model, loads, fixed){
     const sec=m.sec; const Mi=Math.hypot(f[4],f[5]), Mj=Math.hypot(f[10],f[11]); const Mmax=Math.max(Mi,Mj); const Tq=Math.abs(f[3]);
     const sig=Math.abs(N)/sec.A + Mmax/sec.Z; const tau=Tq*(sec.D/2)/sec.J; const vm=Math.sqrt(sig*sig+3*tau*tau);
     const Pcr=Math.PI**2*m.mat.E*1e3*sec.I/(e.L*e.L);
-    return {N,M:Mmax,T:Tq,vm,sigAx:N/sec.A,L:e.L,buck:N<0?-N/Pcr:0};
+    const buck=N<0?-N/Pcr:0;
+    if(!Number.isFinite(vm)||!Number.isFinite(N)||!Number.isFinite(buck)) bad=true;
+    return {N,M:Mmax,T:Tq,vm,sigAx:N/sec.A,L:e.L,buck};
   });
+  if(bad) return null;
   return {u,res};
 };
 function localK(E,G,A,Iy,Iz,J,L){
@@ -169,26 +201,46 @@ FS.solveCorner = function(hp, F, side=1){
 FS.rollCentre = function(hp){
   const mid=(a,b)=>[(a[1]+b[1])/2,(a[2]+b[2])/2];
   const ui=mid(hp.ucaF,hp.ucaR), uo=[hp.ucaO[1],hp.ucaO[2]], li=mid(hp.lcaF,hp.lcaR), lo=[hp.lcaO[1],hp.lcaO[2]];
-  const ic=intersect(ui,uo,li,lo); if(!ic) return {ic:null,rc:null,fvsa:Infinity};
-  const cp=[hp.cp[1],0]; // line from cp to IC, crosses y=0
-  const t=cp[0]/(cp[0]-ic[0]); const rcz=cp[1]+t*(ic[1]-cp[1]);
-  return {ic, rcz, fvsa:Math.hypot(ic[0]-cp[0],ic[1]), kpi:Math.atan2(hp.lcaO[1]-hp.ucaO[1], hp.ucaO[2]-hp.lcaO[2])*180/Math.PI};
+  const kpi=Math.atan2(hp.lcaO[1]-hp.ucaO[1], hp.ucaO[2]-hp.lcaO[2])*180/Math.PI;
+  const cp=[hp.cp[1],0];
+  const ic=intersect(ui,uo,li,lo);
+  if(!ic){
+    // Parallel wishbones: IC at infinity along arm slope; RC line passes through contact patch parallel to arms
+    const dy=uo[0]-ui[0], dz=uo[1]-ui[1];
+    const rcz=Math.abs(dy)>1e-9 ? -cp[0]*(dz/dy) : 0;
+    return {ic:null, rcz, fvsa:Infinity, fvsaSigned:Infinity, kpi, parallel:true};
+  }
+  // line from cp to IC, crosses y=0
+  const denom=cp[0]-ic[0];
+  const rcz=Math.abs(denom)>1e-9 ? cp[1]+(cp[0]/denom)*(ic[1]-cp[1]) : 0;
+  const fvsa=Math.hypot(ic[0]-cp[0],ic[1]);
+  // Positive when IC is inboard of contact patch (normal negative camber gain in bump), negative if outboard
+  const fvsaSigned=ic[0]<cp[0]?fvsa:-fvsa;
+  return {ic, rcz, fvsa, fvsaSigned, kpi, parallel:false};
 };
 function intersect(a,b,c,d){const r=[b[0]-a[0],b[1]-a[1]],s=[d[0]-c[0],d[1]-c[1]];const den=r[0]*s[1]-r[1]*s[0];if(Math.abs(den)<1e-9)return null;const t=((c[0]-a[0])*s[1]-(c[1]-a[1])*s[0])/den;return [a[0]+t*r[0],a[1]+t*r[1]]}
 
 // Corner contact loads for a load case. masses: sprung mass kg, xs (mm from front axle), zs (cg height)
 // ax: braking decel g (+ = braking), ay: lateral g (+ = turning left => load to right wheels), nz: vertical g
 FS.cornerLoads = function(veh, M, xs, zs, ax, ay, nz){
-  const g=9.81, L=veh.wheelbase, W=M*g*nz;
-  const FzF=W*(L-xs)/L + M*g*ax*zs/L, FzR=W*xs/L - M*g*ax*zs/L;
+  const g=9.81, L=Math.max(1,veh.wheelbase), W=M*g*nz;
+  const FzFraw=W*(L-xs)/L + M*g*ax*zs/L, FzRraw=W*xs/L - M*g*ax*zs/L;
+  const Wpos=Math.max(0,W);
+  const FzF=Math.max(0,Math.min(Wpos,FzFraw)), FzR=Math.max(0,Math.min(Wpos,FzRraw));
   const dLat=M*g*ay*zs; const lf=veh.rollFront/100;
-  const dF=dLat*lf/veh.trackF, dR=dLat*(1-lf)/veh.trackR;
-  const Fz={FL:FzF/2-dF,FR:FzF/2+dF,RL:FzR/2-dR,RR:FzR/2+dR};
-  const FyF=M*g*ay*(L-xs)/L, FyR=M*g*ay*xs/L; const Fxt=-M*g*ax;
-  const out={}; const sumF=FzF||1,sumR=FzR||1, sumAll=(FzF+FzR)||1;
+  const dFraw=dLat*lf/Math.max(1,veh.trackF), dRraw=dLat*(1-lf)/Math.max(1,veh.trackR);
+  // Cap lateral load transfer at each axle's vertical load so wheel lift preserves total vertical/lateral equilibrium
+  const dF=Math.sign(dFraw)*Math.min(Math.abs(dFraw), FzF/2);
+  const dR=Math.sign(dRraw)*Math.min(Math.abs(dRraw), FzR/2);
+  const Fz={FL:FzF/2-dF, FR:FzF/2+dF, RL:FzR/2-dR, RR:FzR/2+dR};
+  const lifted=[];
+  if(FzFraw<0||FzF/2-Math.abs(dFraw)<-1e-3) lifted.push(dFraw>=0?'FL':'FR');
+  if(FzRraw<0||FzR/2-Math.abs(dRraw)<-1e-3) lifted.push(dRraw>=0?'RL':'RR');
+  const FyF=M*g*ay*(L-xs)/L, FyR=M*g*ay*xs/L;
+  const out={}; const sumF=FzF||1, sumR=FzR||1, sumAll=(FzF+FzR)||1;
   for(const c of ['FL','FR','RL','RR']){const fz=Math.max(0,Fz[c]);const front=c[0]==='F';
     // x rearward: braking force on the car points +x; lateral tyre force points toward the turn centre (+y for ay>0)
     out[c]=[M*g*ax*fz/sumAll, (front?FyF*fz/sumF:FyR*fz/sumR), fz];}
-  return {loads:out, Fz};
+  return {loads:out, Fz, lifted};
 };
 })();
